@@ -42,7 +42,7 @@ feed-rs = { version = "3.1.0", features = ["sanitize"], optional = true }
 sha2 = { version = "0.11", optional = true }
 url = { version = "2.5.9", optional = true }
 uuid = { version = "1", features = ["v4"], optional = true }
-rand = { version = "0.8", optional = true }
+rand = { version = "0.10", optional = true }
 hex = { version = "0.4", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["clock"], optional = true }
 anyhow = { version = "1", optional = true }
