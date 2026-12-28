@@ -263,3 +263,20 @@ pub fn query_string(params: &[(&str, &str)]) -> String {
         .collect::<Vec<_>>()
         .join("&")
 }
+
+pub async fn chat<T: DeserializeOwned>(guest: bool, body: Value, mut delta: impl FnMut(&str)) -> ApiResult<T> {
+    let offline = || ApiError {
+        message: "A transmissão foi interrompida. Tente de novo.".into(),
+        ..Default::default()
+    };
+    let mut stream = crate::rpc::stream_chat(guest, body, auth_token())
+        .await
+        .map_err(|_| offline())?;
+    while let Some(event) = stream.next().await {
+        match event.map_err(|_| offline())? {
+            crate::rpc::ChatEvent::Text(text) => delta(&text),
+            crate::rpc::ChatEvent::Finished(reply) => return decode(apply_response(reply)?),
+        }
+    }
+    Err(offline())
+}

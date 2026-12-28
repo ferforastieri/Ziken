@@ -474,3 +474,101 @@ h1,.dex-title-plaque,.dex-auth-title {font-size:clamp(38px,4vw,60px)}
     .os-root input:not([type=checkbox]):not([type=radio]):not([type=file]), .os-root textarea, .os-root select {font-size:16px}
     .grading-panel input, .grading-panel textarea, .grading-panel select {scroll-margin-bottom:8vh}
 }
+
+/* Grade, catalog and trainer tools */
+.os-nav {gap:clamp(10px,1.4vw,24px)}
+.os-nav a {white-space:nowrap}
+.zk-switch,.zk-lineup,.os-teams-actions {display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin-block:14px}
+.os-root .zk-switch button,.os-root .zk-switch a {background:#302b2a;color:#f7f2ed;border:1px solid #514746;font-size:14px;min-height:42px;padding:8px 15px;border-radius:12px}
+.os-root .zk-switch button[aria-pressed=true],.os-root .zk-switch button:hover,.os-root .zk-product button[aria-pressed=true]{background:#ffb278;color:#201918;border-color:#ffb278}
+.zk-quote,.zk-metrics,.zk-duel {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:15px 0}
+.zk-metrics {grid-template-columns:repeat(3,minmax(0,1fr))}
+.zk-metrics>div,.zk-quote,.zk-duel section {background:linear-gradient(125deg,#3d2d26,#211f21);padding:18px;border-radius:16px;border:1px solid #63442f}
+.zk-quote {align-items:center;grid-template-columns:auto 1fr}
+.zk-quote strong,.zk-metrics b {display:block;font:800 34px/1.1 Barlow,sans-serif;color:#ffb17f;font-variant-numeric:tabular-nums}
+.zk-quote small {display:block}
+.os-root .zk-lens {display:block;height:auto;margin:12px auto;width:100%;max-height:min(62vh,530px);overflow:auto;overscroll-behavior:contain;border-radius:14px;background:#100f12;padding:0}
+.os-root .zk-lens img {display:block;margin:auto;max-height:min(60vh,510px);object-fit:contain}
+.os-root .zk-lens.enlarged img {width:220%;max-width:none;max-height:none}
+.zk-mono {filter:grayscale(1) contrast(1.45)}
+.grading-slab-scene {width:clamp(195px,60vw,254px);height:auto;aspect-ratio:7/10;margin-block:17px;filter:drop-shadow(0 18px 14px #09080a77)}
+.grading-slab-front {background:linear-gradient(145deg,#483a37,#19161c 65%,#463330);box-shadow:inset 0 0 0 2px #fff5,inset 0 0 12px #fbc2a544}
+.grading-slab-front::after {content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 22%,#bcfcff14 42%,#fffffa47 47%,#ffbf971c 52%,transparent 65%);background-size:220% 100%;background-position:var(--shine) 0;mix-blend-mode:screen}
+.grading-slab-card {width:100%;height:100%}
+.grading-slab-edge {background:linear-gradient(90deg,#8d726c,#ffddc8 48%,#a08684 53%,#514443)}
+.os-root .grading-slab-btn {min-height:42px}
+.zk-search {display:block;max-width:460px;margin-block:16px;color:#ccc0b8;font-size:14px}
+.zk-search input {margin-top:6px}
+.zk-moves,.zk-headlines,.zk-products {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,265px),1fr));gap:14px;margin-block:18px}
+.zk-move,.zk-headline,.zk-board,.zk-product,.zk-meta {background:#242124;padding:20px;border:1px solid #433d3d;border-radius:17px}
+.zk-move {display:flex;align-items:center;gap:12px;padding:13px}
+.zk-move small {display:block;font-size:12px;margin-top:5px}
+.zk-headline {display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-height:162px}
+.zk-headline .dex-meta,.zk-board>small:first-child {color:#ffad76;font-size:12px;font-weight:bold;letter-spacing:.055em}
+.zk-headline .dex-row-title {line-height:1.3;text-wrap:balance}
+.zk-headline:first-child {grid-column:1/-1;padding:clamp(18px,4vw,48px);background:radial-gradient(ellipse at top right,#754126,transparent 72%),#292327}
+.zk-headline:first-child .dex-row-title {font:800 clamp(26px,3.8vw,48px)/1.08 Barlow,sans-serif;max-width:34ch}
+.os-set-logo {width:100%;overflow:hidden;border-radius:10px;background:radial-gradient(ellipse,#56453b66,transparent)}
+.os-set-logo img.zk-cover {transform:rotate(-7deg);filter:drop-shadow(4px 6px 5px #09070b80)}
+.os-set-card:hover,.os-card-tile:hover,.zk-headline:hover,.zk-lineup a:hover {border-color:#efa472}
+.os-teams-hub {display:flex;flex-wrap:wrap;gap:16px;background:linear-gradient(108deg,#302727,#221f23);border:1px solid #63442f}
+.os-teams-hub p {color:#c8c2c0;margin-top:9px}
+.zk-board,.zk-meta {margin:18px 0;display:grid;gap:14px;justify-items:start;overflow-wrap:anywhere}
+.zk-board>*:is(div,details,label),.zk-meta>* {width:100%}
+.zk-meta {display:block}
+.zk-meta>summary, .zk-board summary {cursor:pointer;font-weight:700;color:#ffb887}
+.zk-meta[open]>summary {margin-bottom:20px}
+.zk-hp {display:grid;gap:5px;margin-block:12px}
+.zk-hp progress {width:100%;accent-color:#88e1b0}
+.zk-duel section+section {background:linear-gradient(125deg,#252531,#27263a);border-color:#595979}
+.zk-duel section+section progress {accent-color:#b0afff}
+.zk-lineup {align-items:stretch}
+.zk-lineup a:not(.dex-btn),.zk-product {background:#292629;display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;justify-content:center;border:1px solid #4b4342;border-radius:14px;padding:12px;overflow-wrap:anywhere}
+.zk-lineup a:not(.dex-btn) {max-width:150px;font-size:14px}
+.zk-lineup img {width:105px;max-height:155px;object-fit:contain}
+.zk-lineup .zk-mini {width:74px;height:74px;object-fit:contain}
+.zk-stream {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+.zk-product img,.zk-pack {height:210px;max-width:100%;object-fit:contain;margin:10px auto}
+.zk-pack {display:grid;place-content:center;width:145px;background:linear-gradient(111deg,#ffad79,#ffdbac 40%,#ed824a 60%,#f9ac72);border-block:9px double #492a1f;transform:rotate(-4deg);box-shadow:0 10px 14px #0006;font:800 46px/1 Barlow,sans-serif;color:#201918}
+.zk-pack small {color:inherit;font-size:14px}
+.zk-product h3 {font-size:19px;font-weight:700}
+.zk-product button {margin-top:10px}
+@media (prefers-reduced-motion:no-preference) {
+    .os-set-card img,.os-card-tile img,.zk-product img,.zk-headline {transition:transform .22s ease}
+    .os-set-card:hover img,.os-card-tile:hover img,.zk-product:hover img {transform:perspective(500px) rotateY(-8deg) rotateZ(2deg) scale(1.05)}
+    .zk-headline:hover {transform:translateY(-3px)}
+    .zk-board .zk-lineup a:first-child {animation:zk-reveal .35s ease-out}
+    @keyframes zk-reveal {from{opacity:.2;transform:perspective(500px) rotateY(-80deg)}}
+}
+@media (max-width:650px){
+    .zk-board,.zk-meta,.zk-metrics>div,.zk-duel section {padding:12px}
+    .zk-metrics,.zk-duel {gap:6px;font-size:13px}
+    .zk-switch,.os-teams-actions {gap:6px}
+    .zk-quote {grid-template-columns:1fr}
+    .zk-lineup a:not(.dex-btn) {max-width:125px}
+    .zk-metrics b {font-size:26px}
+}
+.zk-prose {display:grid;gap:9px;line-height:1.55}
+.zk-prose h3 {font-weight:750;color:#ffb887;margin-top:6px}
+.zk-point {display:grid;grid-template-columns:6px minmax(0,1fr);align-items:baseline;gap:11px}
+.zk-point::before {content:"";width:6px;height:6px;background:#ff9858;border-radius:50%}
+.zk-move {display:grid;grid-template-columns:1fr 1.6fr;overflow-wrap:anywhere}
+.zk-kind {display:flex;align-items:center;gap:5px}
+.zk-kind .dex-type {font-size:11px;padding:4px}
+.zk-meta .zk-board {margin-bottom:0}
+@media(min-width:1001px) and (max-width:1180px){.os-nav .os-icon {display:none}}
+.zk-archive {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;align-items:end}
+.zk-news .zk-headline {flex-direction:column-reverse;align-items:stretch;justify-content:flex-end;position:relative;overflow:hidden}
+.zk-news-art {width:100%;height:130px;border-radius:10px;object-fit:cover}
+.zk-news-arrow {align-self:flex-end;color:#ffac74;font-size:26px}
+.zk-news .zk-headline:first-child {display:grid;grid-template-columns:minmax(0,1fr) minmax(80px,31%);align-items:center}
+.zk-news .zk-headline:first-child .zk-news-art {height:180px}
+.zk-news .zk-headline:first-child .zk-news-arrow {font:500 80px/1 Archivo,sans-serif;text-align:right;align-self:center}
+.zk-quote {grid-template-columns:minmax(112px,1fr) 2fr;gap:18px}
+.zk-quote small {margin-bottom:5px}
+.zk-quote b {font-size:16px;overflow-wrap:anywhere}
+@media(max-width:700px){
+    .zk-news .zk-headline:first-child {display:flex}
+    .zk-news .zk-headline:first-child .zk-news-arrow {font-size:28px;align-self:flex-end}
+    .zk-quote {grid-template-columns:1fr}
+}

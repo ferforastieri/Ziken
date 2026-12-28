@@ -6,7 +6,7 @@ use crate::components::LegalPage;
 pub fn Privacy() -> Element {
     rsx! {
         document::Title { "Política de privacidade · Ziken" }
-        LegalPage { title: "Política de privacidade".to_string(), updated_at: "07/12/2026".to_string(),
+        LegalPage { title: "Política de privacidade".to_string(), updated_at: "28/12/2026".to_string(),
             p {
                 "O Ziken é um projeto independente de fã. Esta política descreve quais dados o portal trata, por quê, por quanto tempo e como você pode exercer seus direitos previstos na LGPD."
             }
@@ -18,6 +18,10 @@ pub fn Privacy() -> Element {
                 li { strong { "Moderação:" } " quando você é administrador, decisões, notas e datas de revisão de notícias." }
                 li { strong { "Conteúdo público:" } " times compartilhados, sem expor e-mail ou senha." }
             }
+            h2 { "Grade, arena e pedidos" }
+            p { "O Grade envia as imagens para análise no Workers AI. O Ziken guarda o laudo e uma assinatura das imagens para repetir o resultado, sem guardar os arquivos de foto. Quem tem o link do certificado pode ver o laudo." }
+            p { "A arena usa uma cópia dos times para calcular os turnos. Salas expiram em 24 horas sem jogadas e são removidas na próxima criação de sala." }
+            p { "O Buy associa reservas à conta. O vendedor vê seu e-mail para combinar o pagamento e o envio. Se excluir a conta, o registro do pedido perde o vínculo com ela. Resolva reservas em aberto antes da exclusão." }
             h2 { "Finalidades e bases legais" }
             ul {
                 li { "Autenticar sua conta e proteger o serviço (execução de contrato e legítimo interesse)." }

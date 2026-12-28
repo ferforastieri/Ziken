@@ -13,7 +13,7 @@ O projeto é uma única crate Dioxus 0.8 (alpha) em Rust, sem Laravel, React, In
 - **Web (fullstack Dioxus)**: `web` compila o cliente para WebAssembly e `server` executa o backend Axum gerado por `dioxus::serve` no mesmo binário.
 - **Android (Dioxus Native)**: o mesmo código de UI usa `dioxus/native` (Blitz/Vello/WGPU/Winit), com `NativeActivity` em `android/MainActivity.kt`. Não há WebView.
 - **Comunicação**: `src/api.rs` envia comandos para a server function `POST /api/rpc` (`src/rpc.rs`). No web fica na mesma origem; no Android usa `CLAUDEMON_API_URL`/`CLAUDEMON_PORTAL_URL`.
-- **Banco**: PostgreSQL com as **37 tabelas originais, sequências, índices e constraints** do backend anterior, incluindo `pgvector` (`vector(768)` em `document_chunks` com índice HNSW) e `pg_trgm`. O schema completo está em `database/schema.sql`; em banco vazio ele é aplicado inteiro e, em banco existente, só recebe DDL aditiva idempotente: a tabela `grading_reports` (laudos e certificados do Ziken Grade) e a coluna `card_sets.abbreviation` (sigla oficial da coleção sincronizada do TCGdex para o reconhecimento do Grade), sem remover nem reescrever dados originais.
+- **Banco**: PostgreSQL com as **37 tabelas originais, sequências, índices e constraints** do backend anterior, incluindo `pgvector` (`vector(768)` em `document_chunks` com índice HNSW) e `pg_trgm`. O schema completo está em `database/schema.sql`; em banco vazio ele é aplicado inteiro e, em banco existente, só recebe DDL aditiva idempotente: a tabela `grading_reports` (laudos e certificados do Ziken Grade) e a coluna `card_sets.abbreviation` (sigla oficial da coleção sincronizada do TCGdex para o reconhecimento do Grade), além das cinco tabelas de `database/hub.sql`, sem remover nem reescrever dados originais.
 - **IA e RAG**: chat com **Cloudflare Workers AI**, embeddings de 768 dimensões, indexação de notícias publicadas, Pokédex, cartas e competitivo em `documents`/`document_chunks`, busca vetorial + textual e ferramentas tipadas com citações.
 - **Arquivos estáticos**: CSS e marca são embutidos pelo pipeline de assets do Dioxus (`assets/`).
 
@@ -22,11 +22,31 @@ O projeto é uma única crate Dioxus 0.8 (alpha) em Rust, sem Laravel, React, In
 - Portal responsivo em Dioxus com home, Pokédex, cartas e preços, busca global, notícias, competitivo, times, conta, moderação de notícias e páginas legais.
 - Contas com cadastro, login, logout e perfil. Senhas usam bcrypt compatível com os hashes antigos (`$2y$`); sessões ficam na tabela `sessions`.
 - Times privados com até seis Pokémon, validação de EVs/IVs, cláusula de espécie/item, banlist por formato, link público somente leitura, análise de fraquezas/cobertura/tiers de velocidade e calculadora de dano determinística.
-- Notícias por fontes RSS/Atom (ingestão como rascunho, deduplicação, sanitização, moderação e fila de revisão).
+- Notícias por fontes RSS/Atom com deduplicação, sanitização, manchetes automáticas de duas fontes e fila de revisão para as demais.
 - Sincronizações com PokéAPI, TCGdex (TCG e Pocket) e Smogon, além de `rag:index` e `news:source:add`.
 - Chat autenticado com histórico por conta, limite de mensagens, ferramentas tipadas e RAG com citações e aviso de dados não confiáveis.
 - Aplicativo Android nativo gerado no workflow `.github/workflows/android.yml` (APK como artefato).
-- **Ziken Grade**: avaliação com IA em envio único e sem campos digitáveis. Cartas Pokémon TCG exigem frente, verso e os 4 lados (nota ZKN 0 a 10, inspeção em preto e branco e slab 3D virtual) e são identificadas automaticamente contra o catálogo interno (`cards`/`card_sets`, com a sigla oficial da coleção sincronizada do TCGdex, sem catálogo público). Pokémon de videogame usam de 1 a 4 prints da tela de summary (raridade e indícios, sem garantir legitimidade), lidos somente das imagens. Cada laudo fica salvo na conta e gera um certificado digital com link público não listado. Laudo virtual, não é certificação oficial PSA/TAG; o chat não avalia nem aceita dados de avaliação.
+- **Grade** em `/grade`. Uma foto de frente identifica a carta no catálogo local e mostra nota provisória e preço de referência quando disponíveis. A avaliação completa reutiliza a frente e pede verso e quatro lados. Um print de resumo inicia o fluxo de videogame, que aceita até quatro imagens.
+- **Pokédex e cartas** com ficha de Pokémon GO, busca de golpes, arte shiny, cartas relacionadas, capas alternativas e ampliação.
+- **Competitivo** com montador por posição, times, análise, estatísticas e arena de dois jogadores em `/batalha`.
+- **Buy** em `/buy` para reservar produtos físicos e acompanhar pedidos. Pagamento e envio são combinados com o vendedor.
+- **Chat** com transmissão incremental das respostas e links visuais para fichas e cartas locais.
+
+### Operação do Grade e do catálogo
+
+O servidor e o worker aplicam as tabelas aditivas de `database/hub.sql` no início. A observação válida fica vinculada à assinatura da imagem normalizada, com versões independentes para prévia e laudo. A mesma entrada na mesma etapa reutiliza a nota e evita outra chamada de visão após o primeiro resultado. A cotação pode mudar independentemente da nota. Não há garantia de aumento por limpeza, pois o registro pode mostrar outros defeitos ou reflexos. A repetição não mede precisão física. Não há validação pericial de autenticidade ou dos ângulos.
+
+Na tela do resultado, a ampliação e o filtro de contraste usam as fotos selecionadas. As fotos não ficam salvas no servidor. O laudo virtual ZKN de 0 a 10 inclui centralização, cantos, bordas, superfície, limitações e defeitos. O certificado público não listado usa a arte do catálogo. A inspeção assistida por IA não equivale a uma análise instrumental.
+
+O worker `schedule:work` atualiza a cada hora os feeds de PokéBlast News e Pokémon GO Hub. Publica os títulos e links das cinco primeiras entradas elegíveis por fonte entre as cinco mais recentes do feed. Artigos já existentes conservam a moderação. O comando `dex:sync` e o worker atualizam o complemento da Pokédex quando os dados têm mais de 24 h. A origem dos atributos e golpes para a forma normal é a PoGo API. Os tipos, poder, precisão e categorias dos golpes vêm do CSV de movimentos da PokéAPI. A ausência de dados complementares não impede a consulta ao catálogo base.
+
+### Arena e loja
+
+Na arena, cada jogador escolhe um time próprio salvo. O primeiro compartilha o código da sala com o segundo. As escolhas são privadas até o fechamento do turno. A arena resolve trocas, defesa e dano simultâneo com o calculador do Ziken, em até 60 turnos. Não simula todos os efeitos e formatos dos jogos. O código também permite retomar a partida. Após um minuto de espera, toque em Atualizar para continuar acompanhando. A sala expira em 24 horas sem jogadas.
+
+Em Buy, o administrador cadastra uma unidade física por vez com título, preço em centavos de real e códigos TCG existentes em ordem de abertura. Para montar pacotes personalizados, cadastre cartas avulsas. Os pacotes interativos já devem estar separados fisicamente. Use apenas títulos que identifiquem a oferta sem revelar surpresas. Cada cliente pode manter uma reserva em aberto e selecionar até 30 cartas avulsas por pedido. Não há sorteio, entrega automática, cobrança ou autorização de cartão.
+
+O vendedor consulta o e-mail da conta nos pedidos reservados e combina pagamento, frete e endereço fora da loja. Depois do envio físico marca o pedido como enviado. Somente o administrador cancela reservas. Produtos fechados voltam ao estoque. Pacotes revelados exigem conferência física e novo cadastro. A exclusão da conta desvincula o pedido, sem liberar o estoque automaticamente. Antes de reverter o código, confira as reservas pendentes para não perder o acompanhamento. Preserve as tabelas.
 
 ## Desenvolvimento
 
@@ -46,7 +66,7 @@ rustup target add wasm32-unknown-unknown
 curl -fsSL -o /tmp/dx.tar.gz https://github.com/DioxusLabs/dioxus/releases/download/v0.8.0-alpha.4/dx-x86_64-unknown-linux-gnu.tar.gz
 mkdir -p ~/.local/bin && tar -xzf /tmp/dx.tar.gz -C ~/.local/bin
 
-# Cria o schema se o banco estiver vazio (não mexe em banco existente)
+# Cria o schema se o banco estiver vazio e aplica os acréscimos em banco existente
 cargo run --features server -- migrate
 
 scripts/build-web.sh
@@ -62,6 +82,7 @@ cargo run --features server -- pokemon:sync
 cargo run --features server -- cards:sync all
 cargo run --features server -- competitive:sync 2024-01 gen9ou 1825
 cargo run --features server -- news:source:add "Fonte" https://exemplo.com/feed.xml --site-url https://exemplo.com
+cargo run --features server -- dex:sync
 cargo run --features server -- news:sync
 cargo run --features server -- rag:index
 cargo run --features server -- user:admin voce@exemplo.com
@@ -131,7 +152,7 @@ As telas estão em `docs/screenshots/`:
 
 ## Deploy (Gitea Actions)
 
-O deploy de produção roda no Gitea (`.gitea/workflows/deploy.yml`) no runner local com label `claudemon`, em push para `main` ou `workflow_dispatch`. O workflow atualiza `/opt/claudemon`, roda `scripts/build-web.sh`, instala o binário fullstack e chama `scripts/deploy-server.sh` com os secrets (`APP_KEY`, `DB_PASSWORD`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_TUNNEL_TOKEN`). O script configura `/etc/claudemon/claudemon.env`, unidades systemd, backup diário e Cloudflare Tunnel; em banco existente o comando `migrate` não altera o schema.
+O deploy de produção roda no Gitea (`.gitea/workflows/deploy.yml`) no runner local com label `claudemon`, em push para `main` ou `workflow_dispatch`. O workflow atualiza `/opt/claudemon`, roda `scripts/build-web.sh`, instala o binário fullstack e chama `scripts/deploy-server.sh` com os secrets (`APP_KEY`, `DB_PASSWORD`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_TUNNEL_TOKEN`). O script configura `/etc/claudemon/claudemon.env`, unidades systemd, backup diário e Cloudflare Tunnel; em banco existente o comando `migrate` aplica somente os acréscimos idempotentes.
 
 ## Operação
 

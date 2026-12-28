@@ -51,26 +51,25 @@ ALTER TABLE public.card_sets ADD COLUMN IF NOT EXISTS abbreviation character var
 "#;
 
 pub async fn ensure_schema(pool: &PgPool) -> anyhow::Result<()> {
+    use sqlx_core::executor::Executor;
+    // The server and worker can bootstrap the same empty catalog concurrently.
+    let mut tx = pool.begin().await?;
+    crate::sqlx::query("SELECT pg_advisory_xact_lock(9652611)")
+        .execute(&mut *tx)
+        .await?;
     let existing: Option<String> = crate::sqlx::query_scalar("SELECT to_regclass('public.users')::text")
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await
         .context("failed to inspect PostgreSQL schema")?;
     if existing.is_none() {
-        crate::sqlx::raw_sql(include_str!("../database/schema.sql"))
-            .execute(pool)
+        tx.execute(include_str!("../database/schema.sql"))
             .await
             .context("failed to create PostgreSQL schema")?;
     }
-    // Additive-only migrations: new grading table and nullable catalog column.
-    // Existing tables are never dropped or rewritten destructively.
-    crate::sqlx::raw_sql(GRADING_SCHEMA)
-        .execute(pool)
-        .await
-        .context("failed to ensure grading_reports schema")?;
-    crate::sqlx::raw_sql(CATALOG_SCHEMA)
-        .execute(pool)
-        .await
-        .context("failed to ensure catalog abbreviation column")?;
+    for migration in [GRADING_SCHEMA, CATALOG_SCHEMA, include_str!("../database/hub.sql")] {
+        tx.execute(migration).await.context("failed to apply additive schema")?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 

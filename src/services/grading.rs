@@ -60,6 +60,63 @@ struct RawScan {
     identification: CardIdentification,
 }
 
+fn fingerprint(stage: &str, images: &[String]) -> String {
+    let mut key = Sha256::new();
+    key.update(stage);
+    for image in images {
+        key.update((image.len() as u64).to_be_bytes());
+        key.update(image.as_bytes());
+    }
+    hex::encode(key.finalize())
+}
+
+async fn observation(pool: &PgPool, key: &str) -> AppResult<Option<Value>> {
+    Ok(
+        crate::sqlx::query_scalar::<_, Json<Value>>("SELECT observation FROM grade_observations WHERE fingerprint=$1")
+            .bind(key)
+            .fetch_optional(pool)
+            .await?
+            .map(|json| json.0),
+    )
+}
+
+// First valid observation wins even if two devices submit concurrently.
+async fn remember(pool: &PgPool, key: &str, value: Value) -> AppResult<Value> {
+    Ok(crate::sqlx::query_scalar::<_, Json<Value>>(
+        "INSERT INTO grade_observations VALUES($1,$2) ON CONFLICT(fingerprint)
+         DO UPDATE SET observation=grade_observations.observation RETURNING observation",
+    )
+    .bind(key)
+    .bind(Json(value))
+    .fetch_one(pool)
+    .await?
+    .0)
+}
+
+async fn catalog_info(pool: &PgPool, card: &CardIdentification) -> AppResult<(Option<String>, Option<String>)> {
+    let row = crate::sqlx::query(
+        "SELECT c.image, p.amount, p.currency, p.source, p.observed_on::text AS day
+        FROM cards c LEFT JOIN LATERAL (SELECT * FROM card_prices WHERE card_id=c.id AND currency IN ('USD','EUR')
+        ORDER BY currency DESC, observed_on DESC, amount DESC, source LIMIT 1) p ON true
+        WHERE c.set_id=$1 AND coalesce(nullif(c.local_id,''),c.number::text)=$2 AND c.name=$3 LIMIT 1",
+    )
+    .bind(&card.set_code)
+    .bind(&card.number)
+    .bind(&card.name)
+    .fetch_optional(pool)
+    .await?;
+    let Some(row) = row else { return Ok((None, None)) };
+    let price = row.get::<Option<f64>, _>("amount").map(|amount| {
+        format!(
+            "{} · {} · {}",
+            crate::format::format_money_value(amount, row.get("currency")),
+            row.get::<String, _>("source"),
+            row.get::<String, _>("day")
+        )
+    });
+    Ok((row.get("image"), price))
+}
+
 pub async fn identify_image(pool: &PgPool, body: &Value) -> AppResult<GradingScan> {
     let image = required_text(body, "image", "Escolha uma foto para iniciar a avaliação.", 12_000_000)?;
     let mut budget = ImageBudget::new();
@@ -72,6 +129,7 @@ Analise a imagem e classifique em UMA das opções:
 Se for "card", extraia os dados da carta para procurar no catálogo interno. Retorne JSON exatamente neste formato:
 {
   "kind": "card|game|unknown",
+  "preview": "para carta, inteiro 0 a 10 estimado só da frente: 10 sem defeito visível, 8 desgaste leve, 6 moderado, 4 forte, 0 destruída. Considere centralização, bordas, cantos e superfície, inclusive sujeira visível. Ignore fundo e reflexos. Se não puder avaliar use null",
   "name": "nome internacional da carta em inglês, ex.: Charizard",
   "setName": "nome internacional da coleção em inglês, ex.: Base Set",
   "setCode": "sigla oficial impressa na carta, ex.: DLR, ou código se visível; senão vazio",
@@ -82,12 +140,27 @@ Se for "card", extraia os dados da carta para procurar no catálogo interno. Ret
   "notes": "observação curta sobre o que confirma ou limita a leitura"
 }
 Se o nome completo da coleção não estiver legível, use a sigla impressa em "setName" ou "setCode". Para "game" ou "unknown", deixe os campos de carta vazios e explique em "notes". Não invente dados."#;
-    let value = call_vision(user_prompt, &[normalized], SCAN_MAX_TOKENS).await?;
+    let images = [normalized];
+    let key = fingerprint("front-v1", &images);
+    let value = match observation(pool, &key).await? {
+        Some(value) => value,
+        None => {
+            let value = call_vision(user_prompt, &images, SCAN_MAX_TOKENS).await?;
+            let result = parse_scan(&value)?;
+            if result.kind == "card" && match_catalog_card(pool, result.identification).await?.identified {
+                remember(pool, &key, value).await?
+            } else {
+                value
+            }
+        }
+    };
     let raw = parse_scan(&value)?;
     match raw.kind.as_str() {
         "game" => Ok(GradingScan {
             kind: "game".to_string(),
             card: None,
+            preview: None,
+            reference: None,
             notes: if raw.identification.notes.is_empty() {
                 "Print de tela de summary reconhecido.".to_string()
             } else {
@@ -98,6 +171,12 @@ Se o nome completo da coleção não estiver legível, use a sigla impressa em "
             let card = match_catalog_card(pool, raw.identification).await?;
             Ok(GradingScan {
                 kind: "card".to_string(),
+                preview: preview_grade(&value),
+                reference: if card.identified {
+                    catalog_info(pool, &card).await?.1
+                } else {
+                    None
+                },
                 card: Some(card),
                 notes: String::new(),
             })
@@ -105,6 +184,8 @@ Se o nome completo da coleção não estiver legível, use a sigla impressa em "
         _ => Ok(GradingScan {
             kind: "unknown".to_string(),
             card: None,
+            preview: None,
+            reference: None,
             notes: if raw.identification.notes.is_empty() {
                 "Não reconheci uma carta nem um print de summary. Envie outra foto.".to_string()
             } else {
@@ -155,9 +236,7 @@ async fn match_catalog_card(pool: &PgPool, raw: CardIdentification) -> AppResult
          WHERE lower(c.name) = lower($1)
             OR lower(c.name) LIKE '%' || lower($1) || '%'
             OR lower($1) LIKE '%' || lower(c.name) || '%'
-            OR similarity(lower(c.name), lower($1)) >= 0.4
-         ORDER BY (lower(c.name) = lower($1)) DESC, similarity(lower(c.name), lower($1)) DESC
-         LIMIT 80",
+            OR similarity(lower(c.name), lower($1)) >= 0.4",
     )
     .bind(&raw.name)
     .fetch_all(pool)
@@ -389,30 +468,6 @@ fn normalize_card_number(value: &str) -> String {
 }
 
 pub async fn evaluate_card(pool: &PgPool, user_id: i64, body: &Value) -> AppResult<GradingReportView> {
-    let card = body.get("card").cloned().unwrap_or(Value::Null);
-    if !value_as_bool(card.get("identified")) {
-        return Err(AppError::field(
-            "card",
-            "Reconheça a carta pela foto da frente antes de avaliar.",
-        ));
-    }
-    let name = required_text(
-        &card,
-        "name",
-        "Reconheça a carta pela foto da frente antes de avaliar.",
-        120,
-    )?;
-    let set_name = optional_text(&card, "setName", 120);
-    let set_code = optional_text(&card, "setCode", 40);
-    let number = optional_text(&card, "number", 24);
-    let language = optional_text(&card, "language", 24);
-    let rarity = optional_text(&card, "rarity", 80);
-    let identification_confidence = card
-        .get("confidence")
-        .map(|value| normalize_confidence(Some(value)))
-        .unwrap_or_else(|| "media".to_string());
-    let identification_notes = optional_text(&card, "notes", 500);
-
     let front = required_text(body, "front", "Envie a foto da frente da carta.", 12_000_000)?;
     let back = required_text(body, "back", "Envie a foto do verso da carta.", 12_000_000)?;
     let sides = body
@@ -440,6 +495,37 @@ pub async fn evaluate_card(pool: &PgPool, user_id: i64, body: &Value) -> AppResu
         images.push(normalize_data_url(image, &field, &mut budget)?);
     }
 
+    if images.iter().enumerate().any(|(i, img)| images[..i].contains(img)) {
+        return Err(AppError::new(
+            422,
+            "Use uma foto diferente para cada face e lado da carta.",
+        ));
+    }
+    let scan = identify_image(pool, &json!({"image":front})).await?;
+    let card = json!(scan.card);
+    if !value_as_bool(card.get("identified")) {
+        return Err(AppError::field(
+            "card",
+            "Reconheça a carta pela foto da frente antes de avaliar.",
+        ));
+    }
+    let name = required_text(
+        &card,
+        "name",
+        "Reconheça a carta pela foto da frente antes de avaliar.",
+        120,
+    )?;
+    let set_name = optional_text(&card, "setName", 120);
+    let set_code = optional_text(&card, "setCode", 40);
+    let number = optional_text(&card, "number", 24);
+    let language = optional_text(&card, "language", 24);
+    let rarity = optional_text(&card, "rarity", 80);
+    let identification_confidence = card
+        .get("confidence")
+        .map(|value| normalize_confidence(Some(value)))
+        .unwrap_or_else(|| "media".to_string());
+    let identification_notes = optional_text(&card, "notes", 500);
+
     let fields = json!({
         "name": name,
         "setName": set_name,
@@ -454,6 +540,7 @@ pub async fn evaluate_card(pool: &PgPool, user_id: i64, body: &Value) -> AppResu
         r#"TAREFA ZIKEN_EVALUATE_CARD
 Avalie o estado da carta Pokémon TCG. Dados da carta reconhecidos no catálogo interno: {fields}
 As 6 imagens obrigatórias foram enviadas nesta ordem: FRENTE, VERSO, {sides_text}.
+Se houver evidência clara de cartas diferentes, lados trocados ou um ângulo que não mostre a área solicitada, devolva apenas {{"invalidAngles":true}}. Não confunda reflexos com danos. Desconte sujeira visível na superfície e na nota geral conforme sua gravidade, sem presumir marcas que não estão visíveis.
 Avalie centralização, cantos, bordas e superfície; faça a inspeção de bordas, cantos e desgaste em preto e branco; aponte falhas localizadas. Dê nota inteira ZKN de 0 a 10 coerente com as notas parciais. Retorne JSON exatamente neste formato:
 {{
   "grade": 0,
@@ -465,7 +552,15 @@ Avalie centralização, cantos, bordas e superfície; faça a inspeção de bord
   "limitations": ["ressalvas e o que não pôde ser verificado"]
 }}"#
     );
-    let value = call_vision(&user_prompt, &images, EVALUATION_MAX_TOKENS).await?;
+    let key = fingerprint("full-v2", &images);
+    let value = match observation(pool, &key).await? {
+        Some(value) => value,
+        None => {
+            let value = call_vision(&user_prompt, &images, EVALUATION_MAX_TOKENS).await?;
+            parse_card_evaluation(&value)?;
+            remember(pool, &key, value).await?
+        }
+    };
     let parsed = parse_card_evaluation(&value)?;
     let title = if set_name.trim().is_empty() {
         name.clone()
@@ -588,6 +683,12 @@ struct ParsedCardEvaluation {
 }
 
 fn parse_card_evaluation(value: &Value) -> AppResult<ParsedCardEvaluation> {
+    if value.get("invalidAngles").and_then(Value::as_bool) == Some(true) {
+        return Err(AppError::new(
+            422,
+            "Confira a frente, o verso e os quatro lados da mesma carta.",
+        ));
+    }
     let grade = parse_grade(value.get("grade"))?;
     let subscores = value
         .get("subscores")
@@ -812,6 +913,7 @@ struct ReportMeta<'a> {
 
 fn build_view(meta: ReportMeta<'_>, payload: ReportPayload) -> GradingReportView {
     GradingReportView {
+        catalog_image: None,
         id: meta.id,
         kind: meta.kind.to_string(),
         title: payload.title,
@@ -871,7 +973,11 @@ pub async fn load_report(pool: &PgPool, user_id: i64, id: i64) -> AppResult<Grad
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| AppError::new(404, "Laudo não encontrado."))?;
-    row_to_view(&row)
+    let mut view = row_to_view(&row)?;
+    if let Some(card) = &view.card {
+        view.catalog_image = catalog_info(pool, &card.identification).await?.0;
+    }
+    Ok(view)
 }
 
 pub async fn load_certificate(pool: &PgPool, code: &str) -> AppResult<GradingReportView> {
@@ -890,7 +996,11 @@ pub async fn load_certificate(pool: &PgPool, code: &str) -> AppResult<GradingRep
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| AppError::new(404, "Certificado não encontrado."))?;
-    row_to_view(&row)
+    let mut view = row_to_view(&row)?;
+    if let Some(card) = &view.card {
+        view.catalog_image = catalog_info(pool, &card.identification).await?.0;
+    }
+    Ok(view)
 }
 
 fn row_to_view(row: &crate::sqlx::postgres::PgRow) -> AppResult<GradingReportView> {
@@ -987,7 +1097,7 @@ async fn call_vision(user_prompt: &str, images: &[String], max_tokens: u32) -> A
             { "role": "user", "content": parts }
         ],
         "max_tokens": max_tokens,
-        "temperature": 0.1
+        "temperature": 0.0
     });
     let client = crate::config::http_client(config.timeout);
     let mut request = client.post(&url).json(&payload);
@@ -1051,6 +1161,12 @@ fn extract_json(content: &str) -> AppResult<Value> {
         .filter(|end| *end >= start)
         .ok_or_else(|| invalid_ai_response("objeto JSON incompleto"))?;
     serde_json::from_str(&content[start..=end]).map_err(|_| invalid_ai_response("JSON inválido"))
+}
+
+fn preview_grade(value: &Value) -> Option<u8> {
+    let score = &value["preview"];
+    let n = score.as_u64().or_else(|| score.as_str()?.trim().parse().ok())?;
+    (n <= 10).then_some(n as u8)
 }
 
 fn parse_grade(value: Option<&Value>) -> AppResult<u8> {
@@ -1459,6 +1575,20 @@ mod tests {
         assert_eq!(parsed.subscores.centering, 8);
         assert_eq!(parsed.flaws.len(), 1);
         assert_eq!(parsed.confidence, "alta");
+    }
+
+    #[test]
+    fn preview_accepts_numeric_grades_only_in_range() {
+        assert_eq!(preview_grade(&json!({"preview":"8"})), Some(8));
+        assert_eq!(preview_grade(&json!({"preview":0})), Some(0));
+        assert_eq!(preview_grade(&json!({"preview":11})), None);
+        assert_eq!(preview_grade(&json!({"preview":null})), None);
+    }
+
+    #[test]
+    fn card_parser_rejects_conflicting_views() {
+        let result = parse_card_evaluation(&json!({"invalidAngles":true}));
+        assert!(matches!(result,Err(error) if error.status==422));
     }
 
     #[test]

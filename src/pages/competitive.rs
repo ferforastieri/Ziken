@@ -186,15 +186,18 @@ fn CompetitiveIndexView(
 
                 div { class: "os-teams-hub",
                     div {
-                        h2 { "Times competitivos" }
-                        p { "Monte um time com EVs, golpes e itens ou veja seus times salvos. " }
+                        h2 { "Escolha seu time" }
+                        p { "Prepare a estratégia e dispute uma partida por convite." }
                     }
                     div { class: "os-teams-actions",
-                        Link { to: "/times/novo", class: "dex-btn dex-btn-a", img { src: asset!("/assets/brand/great-ball.png"), alt: "", class: "os-icon-sm" } "Montar time" }
+                        Link {to:"/batalha",class:"dex-btn dex-btn-a","Batalha"}
+                        Link { to: "/times/novo", class: "dex-btn", img { src: asset!("/assets/brand/great-ball.png"), alt: "", class: "os-icon-sm" } "Montar time" }
                         Link { to: "/times", class: "dex-btn", img { src: asset!("/assets/brand/ultra-ball.png"), alt: "", class: "os-icon-sm" } "Ver meus times" }
                     }
                 }
 
+                details {class:"zk-meta",
+                    summary {"Estatísticas e ranking"}
                 nav { class: "dex-nav-tabs", aria_label: "Seções do Competitivo",
                     button {
                         r#type: "button",
@@ -382,10 +385,7 @@ fn CompetitiveIndexView(
                     }
                 }
 
-                p { class: "dex-nav-note",
-                    "Dados públicos do Smogon, com amostra e corte em cada recorte. A barra de uso é uma leitura do ranking, não uma previsão."
                 }
-
             }
         }
     }

@@ -40,7 +40,8 @@ pub enum Route {
     #[layout(components::AppLayout)]
     #[route("/?:conversation")]
     Home { conversation: Option<i64> },
-    #[route("/avaliacao")]
+    #[redirect("/avaliacao", || Route::GradingPage {})]
+    #[route("/grade")]
     GradingPage {},
     #[route("/certificado/:code")]
     CertificatePage { code: String },
@@ -74,6 +75,10 @@ pub enum Route {
     Register {},
     #[route("/perfil")]
     Profile {},
+    #[route("/buy")]
+    Buy {},
+    #[route("/batalha")]
+    Arena {},
     #[route("/times")]
     TeamsIndex {},
     #[route("/times/novo")]

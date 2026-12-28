@@ -47,6 +47,21 @@ fn LinkedText(text: String) -> Element {
 
 #[component]
 fn MessageText(text: String) -> Element {
+    rsx! {div{class:"zk-prose",
+        for (idx,line) in text.lines().filter(|s|!s.trim().is_empty()).enumerate(){
+            if let Some(title)=line.strip_prefix("### ").or_else(||line.strip_prefix("## ")){
+                h3{key:"{idx}",{title.replace("**","")}}
+            }else if let Some(item)=line.strip_prefix("- ").or_else(||line.strip_prefix("* ")){
+                div{class:"zk-point",key:"{idx}",MessageLine{text:item.to_string()}}
+            }else{
+                MessageLine{key:"{idx}",text:line.to_string()}
+            }
+        }
+    }}
+}
+
+#[component]
+fn MessageLine(text: String) -> Element {
     let parts: Vec<String> = text
         .split("**")
         .enumerate()
@@ -153,6 +168,21 @@ fn AssistantRow(message: ChatMessageView, is_last: bool) -> Element {
     let citations = message.citations.clone().unwrap_or_default();
     let portrait = brand_pixel(255);
     let species = cited_species(&citations);
+    let mut names: Vec<(String, Option<i64>)> = Vec::new();
+    let mut cards = Vec::new();
+    for item in &citations {
+        if let Some(name) = cited_species(std::slice::from_ref(item))
+            && !names.iter().any(|(key, _)| key == &name)
+        {
+            names.push((name, item.pokemon_id));
+        }
+        if let Some(id) = item.url.as_deref().and_then(|url| url.strip_prefix("/cartas/"))
+            && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'.')
+            && !cards.contains(&id)
+        {
+            cards.push(id);
+        }
+    }
     rsx! {
         article { class: "dex-msg dex-msg-assistant",
             span { class: "dex-portrait", aria_hidden: "true",
@@ -165,8 +195,21 @@ fn AssistantRow(message: ChatMessageView, is_last: bool) -> Element {
                 }
                 div { class: "dex-dialogue",
                     MessageText { text: message.content.clone() }
-                    if let Some(name) = species.filter(|_| is_last) { SpeciesPanel { name } }
-                    Citations { citations }
+                    if is_last {
+                        if names.len()>1{
+                            div {class:"zk-lineup",
+                                for (name,id) in names.iter().take(6){
+                                    Link {to:format!("/pokedex/{name}"),key:"{name}",
+                                        crate::components::PokedexSprite {id:*id,name:name.clone(),class:"zk-mini".to_string()}
+                                        {crate::format::title_case(name)}
+                                    }
+                                }
+                                Link {to:"/times/novo",class:"dex-btn","Montar time"}
+                            }
+                        }else if let Some(name)=species {SpeciesPanel {name}}
+                        if !cards.is_empty(){div {class:"zk-lineup", for id in cards.iter().take(3){AnswerCard{key:"{id}",id:id.to_string()}}}}
+                    }
+                    Citations { citations:citations.clone() }
                     if is_last {
                         p { class: "dex-dialogue-foot", "Respostas podem conter erros. Confira nas fontes." }
                     }
@@ -265,6 +308,7 @@ pub fn PokedexChat(
     let mut chat_state = use_signal(|| chat);
     let mut guest_messages = use_signal(Vec::<ChatMessageView>::new);
     let mut input = use_signal(String::new);
+    let mut partial = use_signal(String::new);
     let mut processing = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let mut last_message = use_signal(String::new);
@@ -287,15 +331,21 @@ pub fn PokedexChat(
         }
         last_message.set(message.clone());
         error.set(None);
+        partial.set(String::new());
         processing.set(true);
         let current_generation = generation() + 1;
         generation.set(current_generation);
         if authenticated {
             input.set(message.clone());
             spawn(async move {
-                let result = api::post::<ChatResponse, _>(
-                    "/api/chat",
-                    &json!({ "message": message, "conversation_id": conversation_id }),
+                let result = api::chat::<ChatResponse>(
+                    false,
+                    json!({ "message": message, "conversation_id": conversation_id }),
+                    move |text| {
+                        if generation() == current_generation {
+                            partial.write().push_str(text);
+                        }
+                    },
                 )
                 .await;
                 if generation() != current_generation {
@@ -340,9 +390,14 @@ pub fn PokedexChat(
             });
             input.set(String::new());
             spawn(async move {
-                let result = api::post::<GuestChatResponse, _>(
-                    "/api/chat/guest",
-                    &json!({ "message": message, "history": history }),
+                let result = api::chat::<GuestChatResponse>(
+                    true,
+                    json!({ "message": message, "history": history }),
+                    move |text| {
+                        if generation() == current_generation {
+                            partial.write().push_str(text);
+                        }
+                    },
                 )
                 .await;
                 if generation() != current_generation {
@@ -426,7 +481,9 @@ pub fn PokedexChat(
                     }
 
                     if processing() {
-                        Typing {}
+                        if partial().is_empty(){Typing {}}else{
+                            div {class:"dex-dialogue zk-stream",role:"status", MessageText{text:partial()}}
+                        }
                     }
 
                     if let Some(message) = error() {
@@ -514,4 +571,23 @@ mod tests {
             Some("mr-mime")
         );
     }
+}
+
+#[component]
+fn AnswerCard(id: String) -> Element {
+    let key = id.clone();
+    let data = use_resource(use_reactive!(|(key)| async move {
+        api::get::<crate::types::CardShowData>(&format!("/api/cartas/{key}")).await
+    }));
+    let Some(Ok(data)) = data.read().clone() else {
+        return rsx! {};
+    };
+    let card = data.card;
+    let price = crate::format::format_money(card.price_usd, "USD")
+        .or_else(|| crate::format::format_money(card.price_eur, "EUR"))
+        .unwrap_or_default();
+    rsx! {Link{to:format!("/cartas/{id}"),
+        if let Some(image)=card.image {img{src:"{image}",alt:"{card.name}"}}
+        b{"{card.name}"} small{"{card.set_name}"} strong{"{price}"}
+    }}
 }

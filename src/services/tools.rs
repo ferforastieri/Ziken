@@ -129,6 +129,7 @@ fn function(name: &str, description: &str, properties: Value, required: &[&str])
 pub async fn execute(pool: &PgPool, _user_id: Option<i64>, name: &str, arguments: Value) -> AppResult<ToolResult> {
     let now = format_timestamp(now_db());
     let citation = |source: &str, url: Option<String>, label: String| Citation {
+        pokemon_id: None,
         source: source.to_string(),
         url,
         retrieved_at: Some(now.clone()),

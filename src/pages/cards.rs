@@ -43,6 +43,7 @@ pub fn CardsIndex(
         Some("pocket") => "pocket",
         _ => "tcg",
     };
+    let mut filter = use_signal(String::new);
     let selected_set = set.unwrap_or_default();
     let page_number = page.unwrap_or(1).max(1);
     let domain_key = selected_domain.to_string();
@@ -83,7 +84,12 @@ pub fn CardsIndex(
         },
         Some(Ok(CardsData::Sets(sets_data))) => {
             let domain_value = if sets_data.domain == "pocket" { "pocket" } else { "tcg" };
-            let sets = sets_data.sets;
+            let query = filter().trim().to_lowercase();
+            let sets: Vec<_> = sets_data
+                .sets
+                .into_iter()
+                .filter(|item| item.name.to_lowercase().contains(&query) || item.id.to_lowercase().contains(&query))
+                .collect();
             rsx! {
                 document::Title { "Cartas · Ziken" }
                 div { class: "os-cards-page",
@@ -91,9 +97,11 @@ pub fn CardsIndex(
                         div {
                             p { class: "dex-page-kicker", "ÁLBUM DE CARTAS · COLEÇÕES" }
                             h1 { "Cartas" }
-                            p { "Escolha uma coleção para ver todas as cartas dela, com imagens, raridade e preços de referência." }
+                            label { class:"zk-search","Buscar coleção"
+                                crate::components::Input { value:filter(),placeholder:"Nome ou código",oninput:move |v|filter.set(v) }
+                            }
                         }
-                        span { class: "os-page-meta", {format!("{} COLEÇÕES", sets.len())} }
+                        span { class: "os-page-meta", if sets.len()==1 {"1 COLEÇÃO"}else{{format!("{} COLEÇÕES", sets.len())}} }
                     }
                     nav { class: "os-tabs", aria_label: "Domínio de cartas",
                         Link { to: "/cartas", class: if domain_value == "tcg" { "is-active" } else { "" }, "TCG" }
@@ -102,7 +110,7 @@ pub fn CardsIndex(
                     if sets.is_empty() {
                         div { class: "dex-empty-box",
                             p { class: "dex-empty-box-title", "NENHUMA COLEÇÃO CATALOGADA" }
-                            p { "Rode cards:sync para popular o catálogo." }
+                            p { "Tente outro nome ou código." }
                         }
                     } else {
                         div { class: "os-set-grid",
@@ -111,13 +119,7 @@ pub fn CardsIndex(
                                     let href = cards_href(&set.id, domain_value, 1);
                                     rsx! {
                                         Link { key: "{set.id}", to: href, class: "os-set-card",
-                                            span { class: "os-set-logo",
-                                                if let Some(logo) = set.logo.clone() {
-                                                    img { src: "{logo}", alt: "{set.name}", loading: "lazy", decoding: "async" }
-                                                } else {
-                                                    CardsIcon { class: "os-icon" }
-                                                }
-                                            }
+                                            Cover { logo:set.logo.clone(), image:set.cover.clone(), name:set.name.clone() }
                                             div { class: "os-set-copy",
                                                 b { {set.name.clone()} }
                                                 small {
@@ -161,7 +163,7 @@ pub fn CardsIndex(
                     if listing.items.is_empty() {
                         div { class: "dex-empty-box",
                             p { class: "dex-empty-box-title", "NENHUMA CARTA NESTA COLEÇÃO" }
-                            p { "Rode cards:sync para sincronizar as cartas." }
+                            p { "As cartas desta coleção ainda não estão disponíveis." }
                         }
                     } else {
                         div { class: "os-card-grid",
@@ -205,6 +207,7 @@ pub fn CardsIndex(
 
 #[component]
 pub fn CardsShow(card: String) -> Element {
+    let mut enlarged = use_signal(|| false);
     let key = card.clone();
     let resource = use_resource(use_reactive!(|(key)| async move {
         let encoded = urlencoding::encode(&key);
@@ -260,7 +263,9 @@ pub fn CardsShow(card: String) -> Element {
                                 }
                                 div { style: "margin-top: 8px",
                                     if let Some(image) = card.image.clone() {
-                                        img { src: "{image}", alt: "{card.name}" }
+                                        button {class:if enlarged(){"zk-lens enlarged"}else{"zk-lens"},aria_label:"Ampliar carta",aria_pressed:enlarged(),onclick:move |_|enlarged.toggle(),
+                                            img { src: "{image}", alt: "{card.name}" }
+                                        }
                                     } else {
                                         div { style: "display: grid; place-items: center; aspect-ratio: 63 / 88; border: 2px dashed #7a8d7f; border-radius: 7px; color: #c8c2c0",
                                             "SEM IMAGEM"
@@ -389,4 +394,17 @@ pub fn CardsShow(card: String) -> Element {
             }
         }
     }
+}
+
+#[component]
+fn Cover(logo: Option<String>, image: Option<String>, name: String) -> Element {
+    let mut failed = use_signal(|| false);
+    let mut missing = use_signal(|| false);
+    rsx! {span {class:"os-set-logo",
+        if let Some(url)=logo.filter(|_|!failed()){
+            img {src:"{url}",alt:"{name}",loading:"lazy",onerror:move |_|failed.set(true)}
+        } else if let Some(url)=image.filter(|_|!missing()){
+            img {class:"zk-cover",src:"{url}",alt:"Carta da coleção {name}",loading:"lazy",onerror:move |_|missing.set(true)}
+        } else {CardsIcon {class:"os-icon"}}
+    }}
 }

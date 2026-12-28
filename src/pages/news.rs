@@ -60,12 +60,12 @@ fn NewsIndexView(listing: crate::types::NewsListing, sources: Vec<NewsSource>, f
     rsx! {
         PokedexPage {
             title: "NOTÍCIAS".to_string(),
-            kicker: "ARQUIVO DE RECORTES · CURADORIA".to_string(),
+            kicker: "EM DESTAQUE".to_string(),
             meta: Some(meta),
-            div { class: "dex-grid dex-grid-sidebar-left",
-                aside { class: "dex-panel", style: "align-self: start",
-                    h2 { class: "dex-section-title", "FILTRAR ARQUIVO" }
-                    form { class: "dex-stack", style: "margin-top: 8px", onsubmit: submit,
+            div { class:"zk-news",
+                details { class:"zk-meta", open:has_filters,
+                    summary {"Filtrar por fonte ou data"}
+                    form { class: "zk-archive", onsubmit: submit,
                         label { class: "dex-field",
                             span { "FONTE" }
                             Select {
@@ -108,19 +108,19 @@ fn NewsIndexView(listing: crate::types::NewsListing, sources: Vec<NewsSource>, f
                     }
                 }
 
-                section { class: "dex-panel", aria_label: "Notícias publicadas",
+                section { aria_label: "Notícias publicadas",
                     div { class: "dex-panel-head",
-                        h2 { class: "dex-section-title", "RECORTES PUBLICADOS" }
+                        h2 { class: "dex-section-title", "ÚLTIMAS NOTÍCIAS" }
                         span { class: "dex-meta", {page_label} }
                     }
 
                     if !listing.items.is_empty() {
-                        div { class: "dex-list", style: "margin-top: 8px",
+                        div { class: "zk-headlines", style: "margin-top: 8px",
                             for article in listing.items {
                                 Link {
                                     key: "{article.id}",
                                     to: format!("/noticias/{}", urlencoding::encode(&article.slug)),
-                                    class: "dex-row",
+                                    class: "zk-headline",
                                     span { style: "min-width: 0",
                                         span { class: "dex-meta",
                                             {article.source_name.clone()}
@@ -139,17 +139,17 @@ fn NewsIndexView(listing: crate::types::NewsListing, sources: Vec<NewsSource>, f
                                             src: "{image}",
                                             alt: "",
                                             loading: "lazy",
-                                            style: "width: 96px; height: 66px; object-fit: cover; border: 2px solid #3e7365; border-radius: 8px",
+                                            class:"zk-news-art",
                                         }
                                     } else {
-                                        span { class: "dex-chip", "RECORTE" }
+                                        span { class:"zk-news-arrow", aria_hidden:"true", "↗" }
                                     }
                                 }
                             }
                         }
                     } else {
                         div { class: "dex-empty-box", style: "margin-top: 8px",
-                            p { class: "dex-empty-box-title", "NENHUM RECORTE ENCONTRADO" }
+                            p { class: "dex-empty-box-title", "NENHUMA NOTÍCIA ENCONTRADA" }
                             p { "Ajuste os filtros ou volte mais tarde. Só aparecem matérias aprovadas." }
                         }
                     }

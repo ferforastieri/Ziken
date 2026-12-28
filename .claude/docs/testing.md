@@ -15,7 +15,7 @@ scripts/verify.sh                # portão local completo
 
 O backend usa PostgreSQL com `pgvector` (`pgvector/pgvector:pg18` na CI). Os
 testes de integração usam `DATABASE_URL`; o schema é criado por
-`database/schema.sql` quando o banco está vazio.
+`database/schema.sql` e `database/hub.sql` quando o banco está vazio.
 
 ## O que testar
 
@@ -34,7 +34,7 @@ testes de integração usam `DATABASE_URL`; o schema é criado por
 ## Banco e fakes
 
 - Nunca rode testes destrutivos no banco de produção; use banco de teste/CI.
-- O schema de teste deve ser o mesmo de `database/schema.sql`; trate o schema
+- O schema de teste deve ser o mesmo de `database/schema.sql` e `database/hub.sql`; trate o schema
   como contrato imutável (mesmas tabelas/colunas).
 - Chamadas externas (PokéAPI, TCGdex, Smogon, Workers AI) não devem depender
   de rede nos testes da CI.
@@ -60,7 +60,14 @@ testes de integração usam `DATABASE_URL`; o schema é criado por
 - O teste usa `CLAUDEMON_AI_API_BASE` apontando para um servidor HTTP local
   efêmero; nenhuma chamada real ao Workers AI é feita na suíte.
 
+## Fluxos integrados
+
+- Repetir a frente e a sequência completa, verificar as duas notas e a recusa de fotos duplicadas entre posições. Conferir a cotação com fonte e data. Na inspeção, alternar os lados, ampliar, girar o slab e conferir o certificado sem fotos pessoais.
+- Usar duas contas locais com times distintos. Testar entrada com código em maiúsculas, sigilo das reservas, jogadas simultâneas, resolução e fim da partida.
+- Concorrer pela mesma unidade do Buy com duas contas. Só uma deve conseguir reservar. Conferir o preço no servidor, o sigilo do pacote e a abertura de uma carta por vez.
+- Conferir a origem dos links de notícia, o conteúdo incremental do chat e as fichas de golpes e Pokémon GO com dados de teste.
+
 ## Teclado mobile
 
-- No fluxo E2E mobile (390 px), focar campos de cadastro, chat e times/busca e reduzir a altura do viewport para simular o teclado deve manter o campo focado dentro da área visível, com `interactive-widget=resizes-content` no meta viewport e `font-size: 16px` nos campos. A tela `/avaliacao` não tem campos de texto: o teste confere que o envio único não contém inputs digitáveis.
+- No fluxo E2E mobile (390 px), focar campos de cadastro, chat e times/busca e reduzir a altura do viewport para simular o teclado deve manter o campo focado dentro da área visível, com `interactive-widget=resizes-content` no meta viewport e `font-size: 16px` nos campos. A tela `/grade` não tem campos de texto: o teste confere que o envio único não contém inputs digitáveis.
 - No Android nativo, validar no aparelho que o campo focado sobe acima do teclado ao abrir o IME; `MainActivity` usa `SOFT_INPUT_ADJUST_RESIZE` e `src/keyboard.rs` re-centraliza o campo ativo em `SurfaceResized`.

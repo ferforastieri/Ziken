@@ -87,3 +87,39 @@ pub async fn account_export(token: Option<String>) -> Result<String, ServerFnErr
         unreachable!("account_export runs on the server through the Dioxus fullstack bridge")
     }
 }
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum ChatEvent {
+    Text(String),
+    Finished(RpcResponse),
+}
+
+#[post("/api/stream/chat", headers: HeaderMap)]
+pub async fn stream_chat(
+    guest: bool,
+    body: Value,
+    token: Option<String>,
+) -> Result<dioxus::fullstack::JsonStream<ChatEvent>, ServerFnError> {
+    #[cfg(feature = "server")]
+    {
+        let client = client_key_from_headers(&headers);
+        let request = RpcRequest {
+            method: "POST".into(),
+            path: if guest { "/api/chat/guest" } else { "/api/chat" }.into(),
+            body,
+            token,
+        };
+        Ok(dioxus::fullstack::JsonStream::spawn(move |sender| async move {
+            let output = sender.clone();
+            let publish = Box::new(move |text: String| {
+                let _ = output.unbounded_send(ChatEvent::Text(text));
+            });
+            let result = crate::services::ai_chat::OUTPUT
+                .scope(publish, crate::server::dispatch(request, &client))
+                .await;
+            let _ = sender.unbounded_send(ChatEvent::Finished(result));
+        }))
+    }
+    #[cfg(not(feature = "server"))]
+    unreachable!()
+}
