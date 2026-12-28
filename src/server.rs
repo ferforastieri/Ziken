@@ -1639,6 +1639,29 @@ async fn dispatch_inner(pool: &PgPool, request: RpcRequest, client_key: &str) ->
             let user = require_user(pool, &request).await?;
             handle_account_delete(pool, &request, user).await
         }
+        ("GET", "/api/buy") => {
+            let user = current_user(pool, &request).await?;
+            Ok(ok(crate::services::buy::store(
+                pool,
+                user.as_ref().map(|u| u.id),
+                user.is_some_and(|u| u.is_admin),
+            )
+            .await?))
+        }
+        ("POST", "/api/buy") => {
+            let user = require_user(pool, &request).await?;
+            rate_guard(&format!("buy:{}", user.id), 45, 60)?;
+            crate::services::buy::change(pool, user.id, user.is_admin, &request.body).await?;
+            Ok(ok(json!({"ok":true})))
+        }
+        ("POST", "/api/arena") => {
+            let user = require_user(pool, &request).await?;
+            rate_guard(&format!("arena:{}", user.id), 60, 60)?;
+            if request.body["action"] == "create" {
+                rate_guard(&format!("arena-new:{}", user.id), 5, 60)?;
+            }
+            Ok(ok(crate::services::arena::play(pool, user.id, &request.body).await?))
+        }
         ("GET", "/api/teams") => {
             let user = require_user(pool, &request).await?;
             handle_teams_index(pool, user).await
@@ -1800,7 +1823,13 @@ async fn account_export_inner(pool: &PgPool, token: Option<String>) -> AppResult
         })
     })
     .collect::<Vec<_>>();
+    let orders: Vec<crate::sqlx::types::Json<Value>> =
+        crate::sqlx::query_scalar("SELECT to_jsonb(o)-'customer' FROM buy_orders o WHERE customer=$1 ORDER BY id")
+            .bind(user.id)
+            .fetch_all(pool)
+            .await?;
     let data = json!({
+        "orders":orders,
         "exported_at": format_timestamp(now_db()),
         "account": user.public(),
         "news_reviews": reviews,
@@ -1809,6 +1838,7 @@ async fn account_export_inner(pool: &PgPool, token: Option<String>) -> AppResult
 }
 
 async fn sync_news_sources(pool: &PgPool, slug: Option<&str>) -> AppResult<()> {
+    news_ingest::ensure_feeds(pool).await?;
     let rows = if let Some(slug) = slug {
         crate::sqlx::query("SELECT id, name FROM news_sources WHERE slug = $1")
             .bind(slug)
@@ -1890,6 +1920,7 @@ async fn run_cli_command(args: &[String]) -> AppResult<bool> {
         "cards:sync",
         "competitive:sync",
         "news:sync",
+        "dex:sync",
         "news:source:add",
         "rag:index",
         "user:admin",
@@ -1934,6 +1965,7 @@ async fn run_cli_command(args: &[String]) -> AppResult<bool> {
                     Err(error) => Err(error),
                 }
             }
+            "dex:sync" => pokedex::refresh_supplements(&pool).await,
             "news:sync" => {
                 let slug = args.get(2).cloned();
                 sync_news_sources(&pool, slug.as_deref()).await
@@ -1997,6 +2029,9 @@ async fn run_cli_command(args: &[String]) -> AppResult<bool> {
                     let minute = now.format("%H:%M").to_string();
                     if hour != last_news_hour {
                         last_news_hour = hour;
+                        if let Err(error) = pokedex::refresh_supplements(&pool).await {
+                            tracing::warn!(error=%error.message,"dex sync failed");
+                        }
                         if let Err(error) = sync_news_sources(&pool, None).await {
                             tracing::warn!(error = %error.message, "scheduled news sync failed");
                         }
@@ -2341,7 +2376,7 @@ mod tests {
                         let response_content = if request_text.contains("ZIKEN_SCAN_IMAGE") {
                             match scan_counter.fetch_add(1, Ordering::SeqCst) {
                                 0 => json!({
-                                    "kind": "card",
+                                    "kind": "card", "preview": 7,
                                     "name": "Ziken Test Card",
                                     "setName": "ZKT",
                                     "setCode": "ZKT",
@@ -2572,12 +2607,33 @@ mod tests {
             .expect_err("grading requires login");
         assert_eq!(unauthorized.status, 401);
 
+        let photo = |tone: u8| {
+            use base64::Engine;
+            let mut buf = std::io::Cursor::new(Vec::new());
+            image::RgbImage::from_pixel(8, 8, image::Rgb([tone, 30, 10]))
+                .write_to(&mut buf, image::ImageFormat::Png)
+                .unwrap();
+            format!(
+                "data:image/png;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(buf.into_inner())
+            )
+        };
+        let mut buf = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_fn(16, 16, |x, y| {
+            image::Rgb([seed.as_bytes()[(x + y) as usize], (x * 10) as u8, 30])
+        })
+        .write_to(&mut buf, image::ImageFormat::Png)
+        .unwrap();
+        let test_front = format!(
+            "data:image/png;base64,{}",
+            base64::Engine::encode(&base64::engine::general_purpose::STANDARD, buf.into_inner())
+        );
         let identified = test_dispatch(
             &pool,
             rpc_request(
                 "POST",
                 "/api/grading/identify",
-                json!({ "image": TINY_PNG_DATA_URL }),
+                json!({ "image": test_front }),
                 Some(&token),
             ),
         )
@@ -2590,6 +2646,11 @@ mod tests {
         assert_eq!(identified.body["scan"]["card"]["setCode"], json!(catalog_set_id));
         assert_eq!(identified.body["scan"]["card"]["number"], json!("123"));
         assert_eq!(identified.body["scan"]["card"]["rarity"], json!("Rare Holo"));
+        assert_eq!(identified.body["scan"]["preview"], 7);
+        let again = grading::identify_image(&pool, &json!({"image":test_front}))
+            .await
+            .unwrap();
+        assert_eq!(again.preview, Some(7));
         let card_payload = identified.body["scan"]["card"].clone();
 
         let game_scan = test_dispatch(
@@ -2637,7 +2698,7 @@ mod tests {
             0,
             &json!({
                 "card": card_payload,
-                "front": TINY_PNG_DATA_URL,
+                "front": test_front,
                 "back": TINY_PNG_DATA_URL
             }),
         )
@@ -2656,6 +2717,11 @@ mod tests {
         assert_eq!(text_game.status, 422);
         assert!(text_game.errors.contains_key("images"));
 
+        let repeated = json!({"front":test_front,"back":photo(40),"sides":[photo(40),photo(80),photo(120),photo(160)]});
+        assert_eq!(
+            grading::evaluate_card(&pool, 0, &repeated).await.unwrap_err().status,
+            422
+        );
         let card = test_dispatch(
             &pool,
             rpc_request(
@@ -2663,9 +2729,9 @@ mod tests {
                 "/api/grading/card/evaluate",
                 json!({
                     "card": card_payload,
-                    "front": TINY_PNG_DATA_URL,
-                    "back": TINY_PNG_DATA_URL,
-                    "sides": [TINY_PNG_DATA_URL, TINY_PNG_DATA_URL, TINY_PNG_DATA_URL, TINY_PNG_DATA_URL]
+                    "front": test_front,
+                    "back": photo(40),
+                    "sides": [photo(80), photo(120), photo(160), photo(200)]
                 }),
                 Some(&token),
             ),
@@ -2775,6 +2841,17 @@ mod tests {
             .await
             .expect("count reports");
         assert_eq!(stored, 2);
+        let repeat = grading::evaluate_card(
+            &pool,
+            user_id,
+            &json!({
+                "front":test_front,"back":photo(40),"sides":[photo(80),photo(120),photo(160),photo(200)]
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(repeat.grade, 8);
+        assert!(!public.body.to_string().contains("data:image"));
 
         crate::sqlx::query("DELETE FROM users WHERE email = $1")
             .bind(&email)
@@ -2787,5 +2864,150 @@ mod tests {
             .execute(&pool)
             .await
             .expect("cleanup catalog");
+    }
+
+    #[tokio::test]
+    async fn postgres_private_turns_and_atomic_physical_orders() {
+        use crate::services::{arena, buy};
+        let Ok(url) = std::env::var("DATABASE_URL") else { return };
+        let pool = PgPoolOptions::new().max_connections(4).connect(&url).await.unwrap();
+        crate::db::ensure_schema(&pool).await.unwrap();
+        let key = crate::db::random_token();
+        let mut users = vec![];
+        let mut teams = vec![];
+        for i in 0..2 {
+            let id: i64 = crate::sqlx::query_scalar(
+                "INSERT INTO users(name,email,password) VALUES('test',$1,'disabled') RETURNING id",
+            )
+            .bind(format!("test-{i}-{key}@example.com"))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            users.push(id);
+            let team: i64 = crate::sqlx::query_scalar(
+                "INSERT INTO teams(user_id,name,format,public_token) VALUES($1,'Test','test',$2) RETURNING id",
+            )
+            .bind(id)
+            .bind(crate::db::random_token())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            teams.push(team);
+            let spread = serde_json::to_value(crate::types::Spread::default()).unwrap();
+            crate::sqlx::query(
+                "INSERT INTO team_pokemon(team_id,slot,species,ability,item,nature,moves,evs,ivs)
+                VALUES($1,0,'test','','','','[]',$2,$2)",
+            )
+            .bind(team)
+            .bind(spread)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let a = users[0];
+        let b = users[1];
+        let create = json!({"action":"create","team":teams[0]});
+        assert!(arena::play(&pool, b, &create).await.is_err());
+        let game = arena::play(&pool, a, &create).await.unwrap();
+        let code = &game["code"];
+        let join = json!({"action":"join","code":code.as_str().unwrap().to_ascii_uppercase(),"team":teams[1]});
+        arena::play(&pool, b, &join).await.unwrap();
+        let resume = json!({"action":"read","code":join["code"]});
+        assert_eq!(arena::play(&pool, a, &resume).await.unwrap()["side"], 1);
+        assert_eq!(arena::play(&pool, b, &join).await.unwrap()["side"], 2);
+        let hit = json!({"action":"strike","code":code,"turn":1});
+        let first = arena::play(&pool, a, &hit).await.unwrap();
+        assert!(first["actions"].as_array().unwrap().is_empty());
+        assert!(arena::play(&pool, a, &hit).await.is_err());
+        let resolved = arena::play(&pool, b, &hit).await.unwrap();
+        assert_eq!(resolved["sides"][0]["hp"][0], 78);
+        assert_eq!(resolved["turn"], 2);
+        assert!(arena::play(&pool, b, &hit).await.is_err());
+        for turn in 2..=5 {
+            let next = json!({"action":"strike","code":code,"turn":turn});
+            arena::play(&pool, a, &next).await.unwrap();
+            let result = arena::play(&pool, b, &next).await.unwrap();
+            if turn == 5 {
+                assert_eq!(result["outcome"], "Empate");
+            }
+        }
+
+        crate::sqlx::query(
+            "INSERT INTO card_sets(id,domain,name,source,source_updated_at,content_hash)
+            VALUES($1,'tcg','Buy test','test',now(),'test')",
+        )
+        .bind(&key)
+        .execute(&pool)
+        .await
+        .unwrap();
+        crate::sqlx::query(
+            "INSERT INTO cards(id,set_id,set_name,domain,name,types,source,source_updated_at,content_hash)
+            VALUES($1,$1,'Test','tcg','Sealed','[]','test',now(),'test')",
+        )
+        .bind(&key)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let listing = json!({"action":"list","kind":"pack","title":key,"cents":500,"cards":[key,key]});
+        assert!(buy::change(&pool, a, false, &listing).await.is_err());
+        buy::change(&pool, a, true, &listing).await.unwrap();
+        let lot: i64 = crate::sqlx::query_scalar("SELECT id FROM buy_stock WHERE title=$1")
+            .bind(&key)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let public = buy::store(&pool, None, false).await.unwrap();
+        let pack = public["stock"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == lot)
+            .unwrap();
+        assert_eq!(pack["contents"], json!([]));
+        assert!(pack["image"].is_null());
+        let request = json!({"action":"reserve","lots":[lot],"amount":500});
+        assert!(
+            buy::change(&pool, a, false, &json!({"action":"reserve","lots":[lot],"amount":1}))
+                .await
+                .is_err()
+        );
+        let (x, y) = tokio::join!(
+            buy::change(&pool, a, false, &request),
+            buy::change(&pool, b, false, &request)
+        );
+        assert_ne!(x.is_ok(), y.is_ok(), "{x:?}, {y:?}");
+        let (winner, other) = if x.is_ok() { (a, b) } else { (b, a) };
+        let store = buy::store(&pool, Some(winner), false).await.unwrap();
+        let order = &store["orders"][0];
+        assert_eq!(order["cards"], json!([]));
+        let open = json!({"action":"open","shown":0,"id":order["id"]});
+        assert!(buy::change(&pool, other, false, &open).await.is_err());
+        buy::change(&pool, winner, false, &open).await.unwrap();
+        assert!(buy::change(&pool, winner, false, &open).await.is_err());
+        let view = buy::store(&pool, Some(winner), false).await.unwrap();
+        assert_eq!(view["orders"][0]["cards"][0]["id"], key);
+        let ship = json!({"action":"ship","id":order["id"]});
+        assert!(buy::change(&pool, winner, false, &ship).await.is_err());
+        buy::change(&pool, other, true, &ship).await.unwrap();
+        crate::sqlx::query("DELETE FROM buy_stock WHERE id=$1")
+            .bind(lot)
+            .execute(&pool)
+            .await
+            .unwrap();
+        crate::sqlx::query("DELETE FROM buy_orders WHERE customer=ANY($1)")
+            .bind(&users)
+            .execute(&pool)
+            .await
+            .unwrap();
+        crate::sqlx::query("DELETE FROM users WHERE id=ANY($1)")
+            .bind(&users)
+            .execute(&pool)
+            .await
+            .unwrap();
+        crate::sqlx::query("DELETE FROM card_sets WHERE id=$1")
+            .bind(&key)
+            .execute(&pool)
+            .await
+            .unwrap();
     }
 }

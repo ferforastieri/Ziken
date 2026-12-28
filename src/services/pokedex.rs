@@ -62,13 +62,28 @@ pub async fn listing(pool: &PgPool, query: &str, page: u32, per_page: u32) -> Ap
 pub async fn find(pool: &PgPool, key: &str) -> AppResult<Option<PokemonDetail>> {
     let mut result = summary(pool, key).await?;
     if let Some(mon) = &mut result {
+        let data = crate::sqlx::query(
+            "SELECT data->'go'->$1 AS profile, data->'moves' AS moves FROM dex_supplements WHERE source='pogo'",
+        )
+        .bind(mon.id.to_string())
+        .fetch_optional(pool)
+        .await?;
+        let mut moves = HashMap::<String, PokemonMove>::new();
+        if let Some(row) = data {
+            moves = row.get::<crate::sqlx::types::Json<_>, _>("moves").0;
+            mon.go = row
+                .get::<Option<crate::sqlx::types::Json<_>>, _>("profile")
+                .map(|v| v.0);
+        }
         mon.moves = pokeapi::fetch_moves(&mon.name)
             .await
             .into_iter()
-            .map(|item| PokemonMove {
-                name: item.name,
-                level: item.level,
-                method: item.method,
+            .map(|item| {
+                let mut details = moves.remove(&item.name).unwrap_or_default();
+                details.name = item.name;
+                details.level = item.level;
+                details.method = item.method;
+                details
             })
             .collect();
     }
@@ -112,6 +127,7 @@ pub async fn summary(pool: &PgPool, key: &str) -> AppResult<Option<PokemonDetail
         abilities: abilities_for(pool, id).await?,
         stats: stats_for(pool, id).await?,
         moves: Vec::new(),
+        go: None,
         height_m: row.get("height_m"),
         weight_kg: row.get("weight_kg"),
         base_experience: row.get::<Option<i32>, _>("base_experience").map(|value| value as u32),
@@ -220,4 +236,75 @@ pub async fn featured(pool: &PgPool) -> AppResult<Vec<PokemonSummary>> {
 
 pub fn ensure_exists_name(name: &str) -> AppError {
     AppError::field("species", format!("O Pokémon `{name}` não existe na Pokédex."))
+}
+
+pub async fn refresh_supplements(pool: &PgPool) -> AppResult<()> {
+    use crate::services::http::{get_json, get_text};
+    use serde_json::{Value, json};
+    let current: bool = crate::sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM dex_supplements WHERE source='pogo' AND refreshed_at>now()-interval '24 hours')",
+    )
+    .fetch_one(pool)
+    .await?;
+    if current {
+        return Ok(());
+    }
+    let stats: Vec<Value> = get_json("https://pogoapi.net/api/v1/pokemon_stats.json").await?;
+    let fast: Vec<Value> = get_json("https://pogoapi.net/api/v1/current_pokemon_moves.json").await?;
+    let csv = get_text(
+        "https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv/moves.csv",
+        None,
+    )
+    .await?;
+    let mut base = HashMap::new();
+    for row in stats.into_iter().filter(|v| v["form"] == "Normal") {
+        if let Some(id) = row["pokemon_id"].as_u64() {
+            base.insert(id, row);
+        }
+    }
+    let mut profiles = HashMap::new();
+    for row in fast.into_iter().filter(|v| v["form"] == "Normal") {
+        let Some(id) = row["pokemon_id"].as_u64() else { continue };
+        let Some(stat) = base.get(&id) else { continue };
+        let profile = json!({"base_attack":stat["base_attack"],"base_defense":stat["base_defense"],"base_stamina":stat["base_stamina"],
+            "fast_moves":row["fast_moves"],"charged_moves":row["charged_moves"],"updated":chrono::Utc::now().date_naive().to_string()});
+        if let Ok(p) = serde_json::from_value::<crate::types::GoProfile>(profile) {
+            profiles.insert(id.to_string(), p);
+        }
+    }
+    let mut moves = HashMap::new();
+    let kinds = [
+        "", "normal", "fighting", "flying", "poison", "ground", "rock", "bug", "ghost", "steel", "fire", "water",
+        "grass", "electric", "psychic", "ice", "dragon", "dark", "fairy",
+    ];
+    for line in csv.lines().skip(1) {
+        let fields: Vec<_> = line.split(',').collect();
+        if fields.len() < 10 {
+            continue;
+        }
+        let Some(kind) = fields[3].parse::<usize>().ok().and_then(|i| kinds.get(i)) else {
+            continue;
+        };
+        let category = match fields[9] {
+            "2" => "Físico",
+            "3" => "Especial",
+            _ => "Status",
+        };
+        moves.insert(
+            fields[1].replace('-', " "),
+            PokemonMove {
+                kind: kind.to_string(),
+                power: fields[4].parse().ok(),
+                accuracy: fields[6].parse().ok(),
+                category: category.into(),
+                ..Default::default()
+            },
+        );
+    }
+    if moves.is_empty() || profiles.is_empty() {
+        return Err(AppError::new(502, "Dados complementares incompletos."));
+    }
+    crate::sqlx::query("INSERT INTO dex_supplements(source,data) VALUES('pogo',$1) ON CONFLICT(source) DO UPDATE SET data=excluded.data, refreshed_at=now()")
+        .bind(json!({"go":profiles,"moves":moves})).execute(pool).await?;
+    Ok(())
 }

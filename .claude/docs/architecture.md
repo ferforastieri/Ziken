@@ -59,7 +59,9 @@ Tauri ou WebView.
   idempotente: `CREATE TABLE IF NOT EXISTS public.grading_reports` (com
   sequência, índices e constraints próprios) e
   `ALTER TABLE public.card_sets ADD COLUMN IF NOT EXISTS abbreviation`
-  (sigla oficial da coleção sincronizada do TCGdex). Em banco vazio,
+  (sigla oficial da coleção sincronizada do TCGdex). O mesmo processo
+  aplica `database/hub.sql` para observações do Grade, dados da Pokédex,
+  partidas, estoque e pedidos, sob trava transacional. Em banco vazio,
   `migrate`/primeira inicialização aplica o schema completo.
 - `document_chunks.embedding` é `vector(768)` com índice HNSW
   (`vector_cosine_ops`); índices `pg_trgm` aceleram as buscas de Pokémon,
@@ -103,25 +105,35 @@ Tauri ou WebView.
 - `src/services/tools.rs` expõe consultas tipadas a Pokédex, cartas, notícias,
   competitivo e `search_documents` (RAG marcado como `DADOS NÃO CONFIÁVEIS`).
   O Ziken Grade não é ferramenta do chat: toda avaliação acontece no envio único
-  de imagens em `/avaliacao`.
+  de imagens em `/grade`. A rota antiga `/avaliacao` redireciona para lá.
+  O chat usa `/api/stream/chat` para entregar trechos e a resposta final
+  com os links visuais encontrados no catálogo.
 - `src/services/grading.rs` valida e normaliza fotos (JPEG/PNG/WebP até 6 MB
   cada, total 36 MB): o scan inicial usa até 896 px e no máximo 400 tokens para
   reduzir custo e latência; as avaliações usam até 1280 px e 1600 tokens.
   `identify_image` classifica a primeira imagem (carta, print de summary ou
   desconhecida) e, para cartas, casa nome, número, total impresso e coleção
   (nome exato ou sigla oficial) com o catálogo interno `cards`/`card_sets`, sem
-  chamar catálogo público. A avaliação de carta exige frente, verso e 4 lados
+  chamar catálogo público. A frente dá uma prévia da nota e a cotação
+  disponível em `card_prices`. Prévia e laudo têm chaves distintas em
+  `grade_observations`, calculadas a partir das imagens normalizadas em ordem.
+  A avaliação completa exige frente, verso e 4 lados
   (6 imagens); a de videogame aceita 1 a 4 prints de summary e não aceita
   campos de texto. Chama o modelo de visão configurável do Workers AI, aplica a
   escala ZKN 0 a 10, salva o laudo em `grading_reports` com hash de integridade
   e emite certificado público não listado em `/certificado/:code` (sem fotos nem
-  dados da conta).
+  dados da conta). A arte pública é do catálogo.
+- A arena em `/batalha` valida a propriedade do time e resolve cada turno
+  no servidor. O adversário só vê o nome da posição ativa e a vida de cada posição.
+- A loja em `/buy` reserva lotes físicos em transação, sob bloqueio das linhas.
+  Cada conta pode ter uma reserva ativa. O conteúdo dos pacotes fechados fica
+  no servidor até a abertura. O pagamento é combinado fora da loja.
 
 ## Sincronizações
 
 Comandos CLI (`cargo run --features server -- <comando>`):
 `pokemon:sync`, `cards:sync [all|tcg|pocket]`, `competitive:sync`, `news:sync`,
-`news:source:add`, `rag:index` e `user:admin`. As sincronizações registram
+`news:source:add`, `dex:sync`, `rag:index` e `user:admin`. As sincronizações registram
 execuções nas tabelas `*_sync_runs`/`news_ingestion_runs` e são idempotentes
 por hash/checksum. A publicação de notícia dispara indexação RAG em background.
 

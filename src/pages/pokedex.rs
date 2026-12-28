@@ -113,6 +113,9 @@ pub fn PokedexIndex() -> Element {
 
 #[component]
 pub fn PokedexShow(pokemon: String) -> Element {
+    let mut mode = use_signal(|| 0);
+    let mut shiny = use_signal(|| false);
+    let mut search = use_signal(String::new);
     let key = pokemon.clone();
     let resource = use_resource(use_reactive!(|(key)| async move {
         let encoded = urlencoding::encode(&key);
@@ -136,6 +139,12 @@ pub fn PokedexShow(pokemon: String) -> Element {
         Some(Ok(data)) => {
             let pokemon = data.pokemon;
             let related_cards = data.related_cards;
+            let artwork = if shiny() {
+                pokemon.shiny_image.as_ref().unwrap_or(&pokemon.image)
+            } else {
+                &pokemon.image
+            };
+            let term = search().to_lowercase();
             let number = pokemon_number(pokemon.id);
             let title = title_case(&pokemon.name);
             let document_title = format!("{title} · Pokédex");
@@ -154,12 +163,15 @@ pub fn PokedexShow(pokemon: String) -> Element {
                             }
                             div { class: "os-detail-art",
                                 img {
-                                    src: "{pokemon.image}",
+                                    src: "{artwork}",
                                     alt: "{title}",
                                     class: "os-detail-artwork",
                                     loading: "eager",
                                     decoding: "async",
                                 }
+                            }
+                            if pokemon.shiny_image.is_some(){
+                                button {class:"dex-btn",aria_pressed:"{shiny}",onclick:move |_|shiny.toggle(),if shiny(){"Ver padrão"}else{"✦ Ver shiny"}}
                             }
                             div { class: "os-detail-types", style: "margin-top: 12px",
                                 PokedexTypes { types: pokemon.types.clone() }
@@ -172,6 +184,12 @@ pub fn PokedexShow(pokemon: String) -> Element {
                         section { class: "os-detail-panel",
                             h1 { {title.clone()} }
 
+                            div { class:"zk-switch",
+                                for (i,label) in ["Ficha","Ataques","Pokémon GO","Cartas"].iter().enumerate(){
+                                    button {aria_pressed:mode()==i,onclick:move |_|mode.set(i),"{label}"}
+                                }
+                            }
+                            if mode()==0 {
                             div { class: "os-detail-facts",
                                 div {
                                     h2 { "Medidas" }
@@ -211,25 +229,46 @@ pub fn PokedexShow(pokemon: String) -> Element {
                             }
 
                             div { class: "os-detail-section",
-                                h2 { "Moveset" }
-                                if pokemon.moves.is_empty() {
-                                    p { class: "dex-section-sub", "Moveset não disponível para este Pokémon no momento." }
-                                } else {
-                                    div { class: "os-move-grid",
-                                        for item in pokemon.moves.iter() {
-                                            span { key: "{item.name}-{item.method}", class: "os-move",
-                                                if let Some(level) = item.level { b { {format!("Nv.{level}")} } }
-                                                {title_case(&item.name)}
-                                                b { {title_case(&item.method)} }
+                                Link { to:"/times/novo",class:"dex-btn","Montar time" }
+                            }
+                            } else if mode()==1 {
+                                label {class:"zk-search","Buscar por ataque ou tipo"
+                                    crate::components::Input { value:search(),oninput:move |v|search.set(v) }
+                                }
+                                if pokemon.moves.is_empty(){ p{"Ataques indisponíveis."} }
+                                div {class:"zk-moves",
+                                    for item in pokemon.moves.iter().filter(|m|m.name.contains(&term)||crate::format::type_label(&m.kind).to_lowercase().contains(&term)){
+                                        div {key:"{item.name}",class:"zk-move",
+                                            if !item.kind.is_empty(){div {class:"zk-kind",
+                                                span {aria_hidden:"true", {move_icon(&item.kind)}}
+                                                crate::components::TypeBadge {kind:item.kind.clone()}
+                                            }}
+                                            div {
+                                                b {{title_case(&item.name)}}
+                                                small { if let Some(level)=item.level{"Nv. {level}"}else{ {title_case(&item.method)} } }
                                             }
+                                            span { title:"Categoria do golpe",
+                                                {match item.category.as_str(){"Físico"=>"✹ Físico","Especial"=>"◎ Especial","Status"=>"◈ Status",_=>"—"}}
+                                            }
+                                            small { if let Some(power)=item.power {"Força {power} "} if let Some(acc)=item.accuracy{"· {acc}%"} }
                                         }
                                     }
                                 }
-                            }
-                        }
-                    }
-
-                    section { class: "os-detail-section", style: "margin-top: 22px",
+                            } else if mode()==2 {
+                                if let Some(go)=pokemon.go.as_ref(){
+                                    div {class:"zk-metrics",
+                                        div {"Ataque" b {"{go.base_attack}"}}
+                                        div {"Defesa" b {"{go.base_defense}"}}
+                                        div {"Energia" b {"{go.base_stamina}"}}
+                                    }
+                                    for (label,moves) in [("Ataques rápidos",&go.fast_moves),("Ataques carregados",&go.charged_moves)]{
+                                        h2 {"{label}"}
+                                        div {class:"zk-switch",for name in moves.iter(){span {class:"dex-chip","{name}"}}}
+                                    }
+                                    a {class:"dex-link",href:"https://pogoapi.net/",target:"_blank",rel:"noreferrer","PoGo API · Forma normal · {go.updated}"}
+                                } else {p{"Sem ficha de Pokémon GO confirmada para esta forma."}}
+                            } else {
+                            section { class: "os-detail-section",
                         div { class: "os-rail-head",
                             h2 { "Cartas relacionadas" }
                             Link { to: "/cartas", "Abrir coleções →" }
@@ -263,8 +302,34 @@ pub fn PokedexShow(pokemon: String) -> Element {
                             }
                         }
                     }
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+fn move_icon(kind: &str) -> &'static str {
+    match kind {
+        "fire" => "🔥",
+        "water" => "💧",
+        "grass" => "🍃",
+        "electric" => "⚡",
+        "ice" => "❄",
+        "fighting" => "🥊",
+        "poison" => "☠",
+        "ground" => "⛰",
+        "flying" => "🪽",
+        "psychic" => "🔮",
+        "bug" => "🐛",
+        "rock" => "🪨",
+        "ghost" => "👻",
+        "dragon" => "🐉",
+        "dark" => "☾",
+        "steel" => "⚙",
+        "fairy" => "✦",
+        _ => "◉",
     }
 }

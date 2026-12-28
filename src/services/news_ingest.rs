@@ -80,6 +80,36 @@ pub async fn run_source(pool: &PgPool, source_id: i64) -> AppResult<IngestSummar
     }
 }
 
+const FEEDS: [(&str, &str, &str, &str); 2] = [
+    (
+        "PokéBlast News",
+        "pokeblast-news",
+        "https://www.poke-blast-news.net/feeds/posts/default",
+        "pt-BR",
+    ),
+    ("Pokémon GO Hub", "go-hub", "https://pokemongohub.net/feed/", "en"),
+];
+
+pub async fn ensure_feeds(pool: &PgPool) -> AppResult<()> {
+    for (name, slug, url, lang) in FEEDS {
+        let site = Url::parse(url)
+            .map_err(AppError::internal)?
+            .origin()
+            .ascii_serialization();
+        crate::sqlx::query("INSERT INTO news_sources(name,slug,feed_url,site_url,language,active,created_at,updated_at)
+         SELECT $1,$2,$3,$4,$5,true,now(),now() WHERE NOT EXISTS(SELECT 1 FROM news_sources WHERE feed_url=$3) ON CONFLICT DO NOTHING")
+            .bind(name).bind(slug).bind(url).bind(site).bind(lang).execute(pool).await?;
+    }
+    Ok(())
+}
+
+fn curated(feed: &str, url: &str) -> bool {
+    FEEDS.iter().any(|(_, _, allowed, _)| feed == *allowed)
+        && Url::parse(url).is_ok_and(|link| {
+            link.scheme() == "https" && Url::parse(feed).is_ok_and(|src| src.origin() == link.origin())
+        })
+}
+
 async fn ingest(pool: &PgPool, source_id: i64, feed_url: &str) -> AppResult<IngestSummary> {
     if !is_safe_public_url(feed_url) {
         return Err(AppError::new(422, "A URL do feed não é pública ou não usa HTTP(S)."));
@@ -94,7 +124,7 @@ async fn ingest(pool: &PgPool, source_id: i64, feed_url: &str) -> AppResult<Inge
         found: feed.entries.len() as u32,
         ..IngestSummary::default()
     };
-    for entry in feed.entries {
+    for (rank, entry) in feed.entries.into_iter().enumerate() {
         let Some(link) = entry
             .links
             .iter()
@@ -151,13 +181,29 @@ async fn ingest(pool: &PgPool, source_id: i64, feed_url: &str) -> AppResult<Inge
         let published_at = chrono::DateTime::from_timestamp(timestamp, 0)
             .map(|date| date.naive_utc())
             .unwrap_or_else(now_db);
+        // Editorial feeds only expose headlines and original links. Other feeds retain moderation.
+        let automatic = curated(feed_url, &url);
+        let status = if automatic && rank < 5 && published_at <= now_db() {
+            "published"
+        } else {
+            "draft"
+        };
+        let (content_html, summary_text, image_url) = if automatic {
+            (
+                None,
+                None,
+                image_url.filter(|s| s.starts_with("https://") && is_safe_public_url(s)),
+            )
+        } else {
+            (content_html, summary_text, image_url)
+        };
         let content_hash = content_hash(&url, &title, content_html.as_deref());
         let slug = unique_slug(pool, &title, &content_hash).await?;
         let now = now_db();
         let result = crate::sqlx::query(
             "INSERT INTO news_articles (source_id, title, slug, url, summary, content, image_url, author,
              published_at, status, content_hash, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'draft', $10, $11, $11)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $12, $10, $11, $11)",
         )
         .bind(source_id)
         .bind(&title)
@@ -170,6 +216,7 @@ async fn ingest(pool: &PgPool, source_id: i64, feed_url: &str) -> AppResult<Inge
         .bind(published_at)
         .bind(&content_hash)
         .bind(now)
+        .bind(status)
         .execute(pool)
         .await;
         match result {
@@ -303,4 +350,20 @@ async fn unique_slug(pool: &PgPool, title: &str, hash: &str) -> AppResult<String
         attempt += 1;
     }
     Ok(slug)
+}
+
+#[test]
+fn syndication_is_limited_to_known_publishers() {
+    assert!(curated(FEEDS[1].2, "https://pokemongohub.net/post"));
+    assert!(!curated(FEEDS[1].2, "https://example.com/post"));
+    assert!(!curated("https://example.com/feed", "https://example.com/post"));
+}
+
+#[test]
+fn headlines_reject_insecure_links_and_other_ports() {
+    let source = FEEDS[0].2;
+    assert!(curated(source, "https://www.poke-blast-news.net/article"));
+    assert!(!curated(source, "http://www.poke-blast-news.net/article"));
+    assert!(!curated(source, "https://www.poke-blast-news.net:9443/article"));
+    assert!(!curated(source, "https://www.poke-blast-news.net.example.org/article"));
 }

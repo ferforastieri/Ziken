@@ -43,6 +43,14 @@ pub struct PokemonStat {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PokemonMove {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub power: Option<u32>,
+    #[serde(default)]
+    pub accuracy: Option<u32>,
+    #[serde(default)]
+    pub category: String,
     pub name: String,
     pub level: Option<u32>,
     pub method: String,
@@ -51,6 +59,8 @@ pub struct PokemonMove {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PokemonDetail {
+    #[serde(default)]
+    pub go: Option<GoProfile>,
     pub id: u32,
     pub name: String,
     pub image: String,
@@ -153,6 +163,8 @@ pub struct CardListing {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CardSetSummary {
+    #[serde(default)]
+    pub cover: Option<String>,
     pub id: String,
     pub domain: String,
     pub name: String,
@@ -496,6 +508,8 @@ pub struct User {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Citation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pokemon_id: Option<i64>,
     pub source: String,
     pub url: Option<String>,
     #[serde(default)]
@@ -922,6 +936,8 @@ pub struct GradingReportSummary {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GradingReportView {
+    #[serde(default)]
+    pub catalog_image: Option<String>,
     pub id: i64,
     pub kind: String,
     pub title: String,
@@ -961,6 +977,10 @@ pub struct GradingCertificateResponse {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GradingScan {
+    #[serde(default)]
+    pub preview: Option<u8>,
+    #[serde(default)]
+    pub reference: Option<String>,
     pub kind: String,
     #[serde(default)]
     pub card: Option<CardIdentification>,
@@ -972,4 +992,50 @@ pub struct GradingScan {
 #[serde(rename_all = "camelCase")]
 pub struct GradingIdentifyResponse {
     pub scan: GradingScan,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct GoProfile {
+    pub base_attack: u32,
+    pub base_defense: u32,
+    pub base_stamina: u32,
+    pub fast_moves: Vec<String>,
+    pub charged_moves: Vec<String>,
+    pub updated: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BuyLot {
+    pub id: i64,
+    pub kind: String,
+    pub title: String,
+    pub cents: i32,
+    pub quantity: i32,
+    pub image: Option<String>,
+    pub contents: Vec<String>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BuyCard {
+    pub id: String,
+    pub name: String,
+    pub image: Option<String>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BuyOrder {
+    pub id: i64,
+    pub title: String,
+    pub amount: i64,
+    pub status: String,
+    pub email: Option<String>,
+    pub quantity: i64,
+    pub cards: Vec<BuyCard>,
+    pub sealed: bool,
+    pub mine: bool,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Store {
+    pub stock: Vec<BuyLot>,
+    pub orders: Vec<BuyOrder>,
+    pub signed_in: bool,
+    pub admin: bool,
 }

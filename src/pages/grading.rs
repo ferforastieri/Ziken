@@ -56,17 +56,17 @@ pub fn GradingPage() -> Element {
 
     match snapshot {
         None => rsx! {
-            document::Title { "Avaliação · Ziken" }
+            document::Title { "Grade · Ziken" }
             PageSkeleton {}
         },
         Some(Err(error)) if error.is_unauthorized() => rsx! {
-            document::Title { "Avaliação · Ziken" }
-            PokedexPage { title: "Avaliação".to_string(), kicker: "ZIKEN GRADE · LAUDO VIRTUAL".to_string(),
+            document::Title { "Grade · Ziken" }
+            PokedexPage { title: "Grade".to_string(), kicker: "ZIKEN GRADE · LAUDO VIRTUAL".to_string(),
                 div { class: "dex-panel grading-gate",
                     p { class: "dex-page-kicker", "ESCALA ZKN 0 A ZKN 10" }
                     h2 { class: "grading-gate-title", "Entre para avaliar" }
                     p {
-                        "O Ziken Grade avalia cartas e Pokémon de videogame a partir de fotos e prints. Envie as fotos obrigatórias de uma carta ou um print da tela de summary de um Pokémon, sem preencher dados à mão. Entre na sua conta para salvar o laudo e gerar o certificado digital com link público não listado."
+                        "Entre para identificar a carta e ver preço e nota provisória com uma foto."
                     }
                     div { class: "dex-inline grading-gate-actions",
                         Link { to: "/login", class: "os-primary-btn", "Entrar" }
@@ -76,7 +76,7 @@ pub fn GradingPage() -> Element {
             }
         },
         Some(Err(error)) => rsx! {
-            document::Title { "Avaliação · Ziken" }
+            document::Title { "Grade · Ziken" }
             ErrorState {
                 status: (error.status != 0).then_some(error.status),
                 title: "Não foi possível abrir a avaliação".to_string(),
@@ -84,14 +84,11 @@ pub fn GradingPage() -> Element {
             }
         },
         Some(Ok(data)) => rsx! {
-            document::Title { "Avaliação · Ziken" }
+            document::Title { "Grade · Ziken" }
             PokedexPage {
-                title: "Avaliação".to_string(),
+                title: "Grade".to_string(),
                 kicker: "ZIKEN GRADE · CARTAS E POKÉMON DE VIDEOGAME".to_string(),
                 meta: Some("ESCALA ZKN 0 A ZKN 10".to_string()),
-                p { class: "grading-intro",
-                    "Envie as fotos de uma carta (frente, verso e 4 lados) ou o print da tela de summary de um Pokémon de videogame. O Ziken reconhece o tipo e a carta automaticamente, sem campos para preencher. Cada laudo recebe nota ZKN 0 a ZKN 10 e gera um certificado digital com link público não listado. Laudo virtual, não é certificação oficial PSA, TAG ou similar."
-                }
                 GradingWorkspace { initial_reports: data.reports.clone() }
             }
         },
@@ -233,6 +230,9 @@ fn GradingWorkspace(initial_reports: Vec<GradingReportSummary>) -> Element {
 
 #[component]
 fn GradingUpload(on_saved: EventHandler<(GradingReportView, Vec<(String, String)>)>) -> Element {
+    let mut preview = use_signal(|| None::<u8>);
+    let mut reference = use_signal(|| None::<String>);
+    let mut complete = use_signal(|| false);
     let mut scan_input = use_signal(|| None::<String>);
     let mut scan_kind = use_signal(|| None::<String>);
     let mut card = use_signal(|| None::<CardIdentification>);
@@ -249,6 +249,7 @@ fn GradingUpload(on_saved: EventHandler<(GradingReportView, Vec<(String, String)
     let reset = EventHandler::new(move |_: ()| {
         scan_input.set(None);
         scan_kind.set(None);
+        complete.set(false);
         card.set(None);
         front.set(None);
         back.set(None);
@@ -311,6 +312,8 @@ fn GradingUpload(on_saved: EventHandler<(GradingReportView, Vec<(String, String)
             {
                 Ok(response) => {
                     let scan = response.scan;
+                    preview.set(scan.preview);
+                    reference.set(scan.reference);
                     match scan.kind.as_str() {
                         "card" => match scan.card {
                             Some(identification) if identification.identified => {
@@ -438,10 +441,7 @@ fn GradingUpload(on_saved: EventHandler<(GradingReportView, Vec<(String, String)
             }
             if active_kind.is_none() {
                 div { class: "grading-stage grading-upload-start",
-                    h2 { class: "grading-stage-title", "Enviar foto ou print" }
-                    p { class: "grading-muted",
-                        "Envie uma foto da frente de uma carta ou um print da tela de summary de um Pokémon de videogame. O Ziken reconhece o tipo de imagem e, para cartas, identifica a carta no catálogo automaticamente. Não há campos para preencher."
-                    }
+                    h2 { class:"grading-stage-title","Frente da carta ou print do Pokémon" }
                     if scanning() {
                         p { role: "status", class: "grading-status", "Reconhecendo a imagem com a IA…" }
                     } else {
@@ -457,9 +457,6 @@ fn GradingUpload(on_saved: EventHandler<(GradingReportView, Vec<(String, String)
                             on_native_request: move |_| pick_target.set(Some(PickTarget::Initial)),
                         }
                     }
-                    p { class: "grading-muted grading-small",
-                        "Carta: frente, verso e os 4 lados são obrigatórios. Videogame: mínimo 1 print da tela de summary, até 4 prints."
-                    }
                 }
             }
             if active_kind.as_deref() == Some("card") {
@@ -470,29 +467,26 @@ fn GradingUpload(on_saved: EventHandler<(GradingReportView, Vec<(String, String)
                                 img { src: "{image}", alt: "Frente da carta reconhecida", class: "grading-recognized-img" }
                             }
                             div { class: "grading-recognized-copy",
-                                p { class: "dex-page-kicker", "CARTA RECONHECIDA NO CATÁLOGO" }
-                                h2 { class: "grading-stage-title", {card_info.name.clone()} }
-                                dl { class: "grading-facts",
-                                    if !card_info.set_name.is_empty() {
-                                        div { dt { "Coleção" } dd { {card_info.set_name.clone()} } }
+                                p { class: "dex-page-kicker", "{card_info.set_name} · #{card_info.number}" }
+                                h2 { class: "grading-stage-title", "{card_info.name}" }
+                                p { "{card_info.rarity} · {card_info.language}" }
+                                div { class:"zk-quote", role:"status",
+                                    div {small {"Nota provisória"}
+                                        strong { if let Some(score)=preview() { "ZKN {score}/10" } else { "Frente inconclusiva" } }
                                     }
-                                    if !card_info.number.is_empty() {
-                                        div { dt { "Número" } dd { {card_info.number.clone()} } }
-                                    }
-                                    if !card_info.set_code.is_empty() {
-                                        div { dt { "Código" } dd { {card_info.set_code.clone()} } }
-                                    }
-                                    if !card_info.language.is_empty() {
-                                        div { dt { "Idioma" } dd { {card_info.language.clone()} } }
-                                    }
-                                    if !card_info.rarity.is_empty() {
-                                        div { dt { "Raridade" } dd { {card_info.rarity.clone()} } }
+                                    div {small { "Referência de mercado" }
+                                        b { {reference().unwrap_or_else(||"Cotação indisponível".into())} }
                                     }
                                 }
-                                p { class: "grading-muted grading-small", "Reconhecimento automático pelo catálogo interno, sem campos para editar." }
                             }
                         }
                     }
+                    if !complete() {
+                        div { class:"grading-actions",
+                            Button { kind:ButtonKind::Primary, onclick:move |_|complete.set(true),"Avaliação completa" }
+                            Button { kind:ButtonKind::Secondary,onclick:move |_|reset.call(()),"Trocar foto" }
+                        }
+                    } else {
                     h3 { class: "grading-subtitle", {format!("Fotos obrigatórias ({card_photo_count} de 6)")} }
                     div { class: "grading-photo-form-grid",
                         div { class: "grading-photo-slot",
@@ -558,6 +552,7 @@ fn GradingUpload(on_saved: EventHandler<(GradingReportView, Vec<(String, String)
                         }
                     }
                 }
+            }
             }
             if active_kind.as_deref() == Some("game") {
                 div { class: "grading-stage",
@@ -656,7 +651,7 @@ pub fn CertificatePage(code: String) -> Element {
                     p { {error.message.clone()} }
                     p { class: "grading-muted", "Confira se o código do certificado está completo. O link é público, mas não aparece em buscas." }
                     div { class: "dex-inline",
-                        Link { to: "/avaliacao", class: "os-primary-btn", "Ir para a avaliação" }
+                        Link { to: "/grade", class: "os-primary-btn", "Abrir Grade" }
                         Link { to: "/", class: "dex-btn", "Voltar ao início" }
                     }
                 }

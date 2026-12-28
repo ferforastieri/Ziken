@@ -98,7 +98,8 @@ pub fn GradingSlab(
     code: String,
     #[props(default)] front_image: Option<String>,
 ) -> Element {
-    let mut rotation = use_signal(|| (0_i32, 0_i32));
+    let mut rotation = use_signal(|| (-6_i32, -12_i32));
+    let mut mono = use_signal(|| false);
     let mut drag_start = use_signal(|| None::<(f64, f64, i32, i32)>);
     let (rot_x, rot_y) = rotation();
     let transform = format!("rotateX({rot_x}deg) rotateY({rot_y}deg)");
@@ -145,15 +146,15 @@ pub fn GradingSlab(
                 onpointerup: stop_drag,
                 onpointercancel: stop_drag,
                 onpointerleave: stop_drag,
-                div { class: "grading-slab", style: "transform: {transform}",
+                div { class: "grading-slab", style: "transform: {transform}; --shine: {50 + rot_y % 70}%",
                     div { class: "grading-slab-face grading-slab-front",
                         div { class: "grading-slab-topline",
                             span { class: "grading-slab-brand", "ZIKEN GRADE" }
                             span { class: "grading-slab-grade", "{grade_label}" }
                         }
                         div { class: "grading-slab-window",
-                            if let Some(image) = front_image.filter(|_| is_card) {
-                                img { src: "{image}", alt: "Carta avaliada no slab virtual", class: "grading-slab-card" }
+                            if let Some(image) = front_image.clone().filter(|_| is_card) {
+                                img { src: "{image}", alt: "Carta avaliada no slab virtual", draggable:"false", class: if mono() {"grading-slab-card zk-mono"}else{"grading-slab-card"} }
                             } else {
                                 div { class: "grading-slab-emblem",
                                     span { class: "grading-slab-emblem-mark", "Z" }
@@ -183,7 +184,11 @@ pub fn GradingSlab(
                 button { r#type: "button", class: "grading-slab-btn", onclick: reset, "Centralizar" }
                 button { r#type: "button", class: "grading-slab-btn", onclick: turn_right, aria_label: "Girar slab para a direita", "Girar →" }
             }
-            p { class: "grading-slab-hint", "Arraste o slab ou use os botões para girar." }
+            if is_card && front_image.is_some() {
+                button { class:"dex-btn",aria_pressed:"{mono}",onclick:move |_|mono.toggle(),
+                    if mono() {"Ver em cores"}else{"Preto e branco"}
+                }
+            }
         }
     }
 }
@@ -427,19 +432,26 @@ pub fn GradingReportDetails(report: GradingReportView) -> Element {
 
 #[component]
 pub fn GradingPhotoGrid(photos: Vec<(String, String)>) -> Element {
-    if photos.is_empty() {
+    let mut active = use_signal(|| 0usize);
+    let mut monochrome = use_signal(|| true);
+    let mut zoom = use_signal(|| false);
+    let Some((label, src)) = photos.get(active()) else {
         return rsx! {};
-    }
+    };
     rsx! {
-        section { class: "grading-subsection grading-photos",
-            h3 { "Imagens avaliadas" }
-            div { class: "grading-photo-grid",
-                for (index, (slot, image)) in photos.iter().enumerate() {
-                    figure { key: "{index}", class: "grading-photo",
-                        img { src: "{image}", alt: "Foto {slot}", loading: "lazy", decoding: "async" }
-                        figcaption { {slot.clone()} }
-                    }
+        section { class:"grading-subsection",
+            h3 { "Inspeção · {label}" }
+            div { class:"zk-switch",
+                for (i,(slot,_)) in photos.iter().enumerate() {
+                    button { key:"{i}", aria_pressed:active()==i,onclick:move |_|active.set(i),"{slot}" }
                 }
+            }
+            div { class:if zoom() {"zk-lens enlarged"}else{"zk-lens"},
+                img { class:if monochrome() {"zk-mono"}else{""},src:"{src}",alt:"Foto da carta · {label}" }
+            }
+            div {class:"zk-switch",
+                button {aria_pressed:"{monochrome}",onclick:move |_|monochrome.toggle(),"Preto e branco"}
+                button {aria_pressed:"{zoom}",onclick:move |_|zoom.toggle(),"Ampliar"}
             }
         }
     }
@@ -466,7 +478,7 @@ pub fn GradingResultPanel(report: GradingReportView, #[props(default)] photos: V
                     title: report.title.clone(),
                     kind: report.kind.clone(),
                     code: report.certificate_code.clone(),
-                    front_image,
+                    front_image: front_image.or(report.catalog_image.clone()),
                 }
                 div { class: "grading-result-head",
                     p { class: "dex-page-kicker", "LAUDO ZIKEN GRADE · VIRTUAL" }
@@ -511,6 +523,7 @@ pub fn CertificatePanel(report: GradingReportView) -> Element {
                     title: report.title.clone(),
                     kind: report.kind.clone(),
                     code: report.certificate_code.clone(),
+                    front_image: report.catalog_image.clone(),
                 }
                 div { class: "grading-certificate-copy",
                     p { class: "dex-page-kicker", "ZIKEN GRADE · {kind_label}" }
@@ -524,7 +537,7 @@ pub fn CertificatePanel(report: GradingReportView) -> Element {
                         div { dt { "Emitido em" } dd { "{created}" } }
                         div { dt { "Hash de integridade" } dd { code { class: "grading-hash", {report.integrity_hash.clone()} } } }
                     }
-                    p { class: "grading-muted", "Este link é público e não listado. Ele não exibe fotos nem dados da conta de quem pediu o laudo." }
+                    p { class: "grading-muted", "Link não listado. O slab usa a arte do catálogo quando disponível. As fotos da inspeção são privadas." }
                 }
             }
             GradingReportDetails { report: report.clone() }

@@ -25,3 +25,9 @@ pub use pokedex::{PokedexIndex, PokedexShow};
 pub use profile::Profile;
 pub use search::SearchIndex;
 pub use teams::{PublicTeam, TeamAnalysis, TeamEdit, TeamNew, TeamShow, TeamsIndex};
+
+pub mod arena;
+pub use arena::Arena;
+
+pub mod buy;
+pub use buy::Buy;

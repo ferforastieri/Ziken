@@ -165,7 +165,7 @@ pub fn TeamShow(team: i64) -> Element {
                                 }
                             }
                             div { style: "min-width: 0",
-                                p { class: "dex-meta", "{team.format} · {team.slots.len()} SLOTS" }
+                                p { class: "dex-meta", "{team.format} · {team.slots.len()} Pokémon" }
                                 h1 { class: "dex-section-title", style: "font-size: 16px; margin-top: 2px", {team.name.clone()} }
                             }
                         }
@@ -433,6 +433,7 @@ fn TeamFormEditor(
     let mut errors = use_signal(BTreeMap::<String, String>::new);
     let mut message = use_signal(String::new);
     let mut processing = use_signal(|| false);
+    let mut active = use_signal(|| 0usize);
     let page_title = if team_id.is_some() {
         "EDITAR TIME".to_string()
     } else {
@@ -543,8 +544,17 @@ fn TeamFormEditor(
                     }
                 }
 
+                nav {class:"zk-switch",aria_label:"Integrantes do time",
+                    for (index,slot) in form().slots.iter().enumerate(){
+                        button {r#type:"button",aria_pressed:active()==index, onclick:move |_|active.set(index),
+                            "{index+1} · "
+                            if slot.species.is_empty() {"Novo"} else {{title_case(&slot.species)}}
+                            if errors().keys().any(|key|key.starts_with(&format!("slots.{index}."))){" ⚠"}
+                        }
+                    }
+                }
                 div { class: "space-y-5",
-                    for (index, slot) in form().slots.iter().enumerate() {
+                    for (index, slot) in form().slots.iter().enumerate().filter(|(i,_)|*i==active()) {
                         {
                             let sprite_id = options
                                 .pokemon
@@ -576,7 +586,7 @@ fn TeamFormEditor(
                                                 r#type: "button",
                                                 onclick: move |_| {
                                                     let mut current = form();
-                                                    current.slots.remove(index);
+                                                    current.slots.remove(index);active.set(index.min(current.slots.len()-1));
                                                     form.set(current);
                                                 },
                                                 class: "dex-btn dex-btn-danger px-2 text-xs",
@@ -679,7 +689,7 @@ fn TeamFormEditor(
                         onclick: move |_| {
                             let mut current = form();
                             if current.slots.len() < 6 {
-                                current.slots.push(FormSlot::blank());
+                                current.slots.push(FormSlot::blank());active.set(current.slots.len()-1);
                                 form.set(current);
                             }
                         },

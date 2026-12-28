@@ -407,6 +407,7 @@ pub async fn sets(pool: &PgPool, domain: Domain) -> AppResult<Vec<CardSetSummary
     let rows = crate::sqlx::query(
         "SELECT s.id, s.domain, s.name, s.release_date, s.logo,
                 count(c.id) AS card_count,
+                (array_agg(c.image ORDER BY c.number NULLS LAST, c.id) FILTER (WHERE nullif(c.image,'') IS NOT NULL))[1] AS cover,
                 COALESCE(s.card_count_total, s.card_count_official, count(c.id)) AS total
          FROM card_sets s
          LEFT JOIN cards c ON c.set_id = s.id
@@ -424,13 +425,17 @@ pub async fn sets(pool: &PgPool, domain: Domain) -> AppResult<Vec<CardSetSummary
             domain: row.get("domain"),
             name: row.get("name"),
             release_date: row.get("release_date"),
-            logo: row.get::<Option<String>, _>("logo").map(|url| {
-                if url.ends_with("/logo") {
-                    format!("{url}.webp")
-                } else {
-                    url
-                }
-            }),
+            cover: row.get("cover"),
+            logo: row
+                .get::<Option<String>, _>("logo")
+                .filter(|v| !v.trim().is_empty())
+                .map(|url| {
+                    if url.ends_with("/logo") {
+                        format!("{url}.webp")
+                    } else {
+                        url
+                    }
+                }),
             card_count: row.get("card_count"),
             total: row.get("total"),
         })
