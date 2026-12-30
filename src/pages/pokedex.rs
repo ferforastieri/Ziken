@@ -6,17 +6,15 @@ use crate::format::{format_number, pokemon_number, stat_label, stat_percent, tit
 use crate::types::{PokedexIndexData, PokemonShowData};
 
 #[component]
-pub fn PokedexIndex() -> Element {
+pub fn PokedexCatalog() -> Element {
     let resource = use_resource(|| async move { api::get::<PokedexIndexData>("/api/pokedex").await });
     let snapshot = resource.read().clone();
 
     match snapshot {
         None => rsx! {
-            document::Title { "Pokédex · Ziken" }
             PageSkeleton {}
         },
         Some(Err(error)) => rsx! {
-            document::Title { "Pokédex · Ziken" }
             ErrorState {
                 status: (error.status != 0).then_some(error.status),
                 title: "Não foi possível carregar a Pokédex".to_string(),
@@ -27,12 +25,11 @@ pub fn PokedexIndex() -> Element {
             let listing = data.listing;
             let meta = format!("{} POKÉMON", listing.total);
             rsx! {
-                document::Title { "Pokédex · Ziken" }
-                div { class: "os-pokedex",
+                    div { class: "os-pokedex",
                     header { class: "os-page-head",
                         div {
                             p { class: "dex-page-kicker", "Catálogo nacional" }
-                            h1 { "Pokédex" }
+                            h2 { "Pokédex" }
                             p { "Passe o cursor para ver uma carta ou abra a ficha para consultar atributos, golpes e cartas relacionadas." }
                         }
                         span { class: "os-page-meta", {meta} }
@@ -112,7 +109,17 @@ pub fn PokedexIndex() -> Element {
 }
 
 #[component]
-pub fn PokedexShow(pokemon: String) -> Element {
+pub fn PokedexShow(
+    pokemon: String,
+    #[props(default)] domain: Option<String>,
+    #[props(default)] dex: Option<String>,
+) -> Element {
+    let back = if let Some(dex) = dex.as_deref() {
+        let query = api::query_string(&[("dex", dex), ("domain", domain.as_deref().unwrap_or(""))]);
+        format!("/cartas?{query}")
+    } else {
+        "/cartas?catalogo=pokedex".to_owned()
+    };
     let mut mode = use_signal(|| 0);
     let mut shiny = use_signal(|| false);
     let mut search = use_signal(String::new);
@@ -152,7 +159,7 @@ pub fn PokedexShow(pokemon: String) -> Element {
             rsx! {
                 document::Title { "{document_title}" }
                 div { class: "os-detail",
-                    PokedexBack { href: "/pokedex".to_string(), "Voltar para a Pokédex" }
+                    PokedexBack { href: back, "Voltar para a Pokédex" }
                     div { class: "os-detail-grid",
                         aside { class: "os-detail-card",
                             div { class: "dex-spread", style: "margin-bottom: 10px",

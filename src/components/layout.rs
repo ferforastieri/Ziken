@@ -2,25 +2,20 @@ use dioxus::prelude::*;
 
 use crate::components::chat::{ChatHost, ChatWorkspace};
 use crate::components::chrome::LEGAL_LINKS;
-use crate::components::icons::*;
 use crate::safe_area::SafeAreaSignal;
 use crate::{AppState, Route};
 
-const NAV_ITEMS: [(&str, &str); 6] = [
-    ("/", "Início"),
+const NAV_ITEMS: [(&str, &str); 5] = [
+    ("/cartas", "Cartas"),
     ("/grade", "Grading"),
-    ("/galeria", "Galeria"),
     ("/buy", "Loja"),
-    ("/painel", "Painel"),
+    ("/noticias", "Notícias"),
     ("/treinador", "Treinador"),
 ];
-const MORE_ITEMS: [(&str, &str); 6] = [
-    ("/cartas", "Cartas"),
-    ("/pokedex", "Pokédex"),
+const GAME_ITEMS: [(&str, &str); 3] = [
     ("/times", "Times"),
     ("/competitivo", "Competitivo"),
     ("/batalha", "Batalha"),
-    ("/noticias", "Notícias"),
 ];
 
 #[derive(Clone, Copy)]
@@ -65,11 +60,15 @@ pub fn AppLayout() -> Element {
     let authenticated = (state.authenticated)();
 
     let mut menu_open = use_signal(|| false);
+    let mut game_open = use_signal(|| false);
+    let mut game_button = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let mobile_button = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let mut menu_collapsed = use_signal(|| false);
     use_effect(use_reactive!(|(route)| {
         let _ = route;
         chat.visible.set(false);
         menu_open.set(false);
+        game_open.set(false);
     }));
     let open_sidebar = EventHandler::new(move |_| {
         menu_open.set(true);
@@ -106,6 +105,11 @@ pub fn AppLayout() -> Element {
 
     rsx! {
         div { class: "dex-root os-root impact-root", style: "{root_style}",
+            onfocusin: move |_| {
+                if game_open() {
+                    game_open.set(false);
+                }
+            },
             a { class: "dex-skip", href: "#dex-main", "Pular para o conteúdo" }
 
             div { class: "os-shell",
@@ -115,35 +119,64 @@ pub fn AppLayout() -> Element {
                             img { src: asset!("/assets/brand/ziken-impacto-dark.svg"), alt: "Ziken TVCG", class: "os-logo" }
                         }
                         nav { class: "os-nav", aria_label: "Navegação principal",
-                            for (href, label) in NAV_ITEMS {
-                                {
-                                    let is_current = active == href;
-                                    let class = if is_current { "is-active" } else { "" };
-                                    rsx! {
-                                        Link {
-                                            key: "{href}",
-                                            to: href,
-                                            class: "{class}",
-                                            aria_current: is_current.then_some("page"),
-                                            span { {label} }
+                            for (href, label) in NAV_ITEMS[..3].iter().copied() {
+                                PrimaryLink { key: "{href}", href, label, active }
+                            }
+                            if mounted() {
+                                div { class: "impact-game",
+                                    onfocusin: |event| event.stop_propagation(),
+                                    onkeydown: move |event| {
+                                        if game_open() && event.key() == Key::Named(NamedKey::Escape) {
+                                            event.prevent_default();
+                                            game_open.set(false);
+                                            restore_focus(game_button());
+                                        }
+                                    },
+                                    button {
+                                        r#type: "button",
+                                        class: if GAME_ITEMS.iter().any(|(href, _)| *href == active) { "impact-game-toggle is-active" } else { "impact-game-toggle" },
+                                        aria_expanded: game_open(),
+                                        aria_controls: "ziken-videogame",
+                                        onmounted: move |event| game_button.set(Some(event.data())),
+                                        onclick: move |_| game_open.toggle(),
+                                        "VideoGame"
+                                        span { aria_hidden: "true", "▾" }
+                                    }
+                                    div { id: "ziken-videogame", class: "impact-game-links", hidden: !game_open(),
+                                        for (href, label) in GAME_ITEMS {
+                                            Link { key: "{href}", to: href, aria_current: (active == href).then_some("page"),
+                                                onclick: move |_| {
+                                                    game_open.set(false);
+                                                    restore_focus(game_button());
+                                                },
+                                                {label}
+                                            }
                                         }
                                     }
                                 }
+                            } else {
+                                span { class: "impact-game-toggle", "VideoGame ▾" }
+                            }
+                            for (href, label) in NAV_ITEMS[3..].iter().copied() {
+                                PrimaryLink { key: "{href}", href, label, active }
                             }
                         }
                         div { class: "os-header-actions",
-                            Link { to: "/buscar", class: "impact-search", aria_label: "Buscar", SearchIcon {} }
                             if mounted() {
                                 if full_chat {
                                     Link { to: "/conversa", class: "impact-chat-action", aria_current: "page", "Chat" }
                                 } else {
                                     button { class: "impact-chat-action", aria_controls: "impact-chat", aria_expanded: (chat.visible)(),
-                                        onclick: move |_| { close_sidebar.call(()); chat.open(None); },
+                                        onclick: move |_| { close_sidebar.call(()); game_open.set(false); chat.open(None); },
                                         "Chat"
                                     }
                                 }
                             }
-                            MobileNavToggle { open: menu_open, ontoggle: toggle_sidebar, onclose: close_sidebar }
+                            Link { class: "impact-account", to: if signed_in { "/perfil" } else { "/login" },
+                                aria_current: (active == "/perfil").then_some("page"),
+                                if signed_in { "Perfil" } else { "Entrar" }
+                            }
+                            MobileNavToggle { open: menu_open, ontoggle: toggle_sidebar, onclose: close_sidebar, button: mobile_button }
                         }
                     }
                     if (menu_open)() {
@@ -154,24 +187,21 @@ pub fn AppLayout() -> Element {
                             onkeydown: move |event| {
                                 if event.key() == Key::Named(NamedKey::Escape) {
                                     close_sidebar.call(());
+                                    restore_focus(mobile_button());
                                 }
                             },
                             nav { class: "os-sheet-nav", aria_label: "Navegação principal",
-                                for (href, label) in NAV_ITEMS.into_iter().chain(MORE_ITEMS) {
-                                    {
-                                        let is_current = active == href;
-                                        let class = if is_current { "is-active" } else { "" };
-                                        rsx! {
-                                            Link {
-                                                key: "{href}",
-                                                to: href,
-                                                class: "{class}",
-                                                aria_current: is_current.then_some("page"),
-                                                onclick: move |_| close_sidebar.call(()),
-                                                    span { {label} }
-                                            }
-                                        }
+                                for (href, label) in NAV_ITEMS[..3].iter().copied() {
+                                    SheetLink { key: "{href}", href, label, active, onclose: close_sidebar }
+                                }
+                                div { class: "os-sheet-games", role: "group", aria_label: "VideoGame",
+                                    p { "VideoGame" }
+                                    for (href, label) in GAME_ITEMS {
+                                        SheetLink { key: "{href}", href, label, active, onclose: close_sidebar }
                                     }
+                                }
+                                for (href, label) in NAV_ITEMS[3..].iter().copied() {
+                                    SheetLink { key: "{href}", href, label, active, onclose: close_sidebar }
                                 }
                             }
                             div { class: "os-sheet-actions",
@@ -193,6 +223,14 @@ pub fn AppLayout() -> Element {
                                 }
                             }
                         }
+                    }
+                }
+
+                if game_open() {
+                    button {
+                        r#type: "button", class: "impact-game-scrim", tabindex: "-1",
+                        aria_label: "Fechar VideoGame",
+                        onclick: move |_| game_open.set(false),
                     }
                 }
 
@@ -234,7 +272,12 @@ pub fn AppLayout() -> Element {
 /// Renders after mount so hydrated SSR pages (Dioxus 0.8 alpha) bind the click
 /// listener on a client-created node instead of losing it during hydration.
 #[component]
-fn MobileNavToggle(open: Signal<bool>, ontoggle: EventHandler<()>, onclose: EventHandler<()>) -> Element {
+fn MobileNavToggle(
+    open: Signal<bool>,
+    ontoggle: EventHandler<()>,
+    onclose: EventHandler<()>,
+    mut button: Signal<Option<std::rc::Rc<MountedData>>>,
+) -> Element {
     let mut mounted = use_signal(|| false);
     use_effect(move || mounted.set(true));
 
@@ -247,6 +290,7 @@ fn MobileNavToggle(open: Signal<bool>, ontoggle: EventHandler<()>, onclose: Even
         button {
             r#type: "button",
             class: "os-mobile-toggle",
+            onmounted: move |event| button.set(Some(event.data())),
             onclick: move |_| ontoggle.call(()),
             onkeydown: move |event| {
                 if (open)() && event.key() == Key::Named(NamedKey::Escape) {
@@ -264,25 +308,51 @@ fn MobileNavToggle(open: Signal<bool>, ontoggle: EventHandler<()>, onclose: Even
     }
 }
 
+#[component]
+fn PrimaryLink(href: &'static str, label: &'static str, active: &'static str) -> Element {
+    rsx! {
+        Link { to: href, class: if active == href { "is-active" } else { "" },
+            aria_current: (active == href).then_some("page"),
+            {label}
+        }
+    }
+}
+
+#[component]
+fn SheetLink(href: &'static str, label: &'static str, active: &'static str, onclose: EventHandler<()>) -> Element {
+    rsx! {
+        Link { to: href, class: if active == href { "is-active" } else { "" },
+            aria_current: (active == href).then_some("page"),
+            onclick: move |_| onclose.call(()),
+            {label}
+        }
+    }
+}
+
+fn restore_focus(node: Option<std::rc::Rc<MountedData>>) {
+    if let Some(node) = node {
+        spawn(async move {
+            let _ = node.set_focus(true).await;
+        });
+    }
+}
+
 pub fn active_section(route: &Route) -> &'static str {
     match route {
         Route::Home { conversation: None } => "/",
-        Route::Gallery {} => "/galeria",
-        Route::Dashboard {} => "/painel",
         Route::Trainer {} => "/treinador",
         Route::GradingPage {} | Route::CertificatePage { .. } => "/grade",
-        Route::PokedexIndex { .. } | Route::PokedexShow { .. } => "/treinador",
-        Route::CardsIndex { .. } | Route::CardsShow { .. } => "/galeria",
+        Route::PokedexShow { .. } | Route::CardsIndex { .. } | Route::CardsShow { .. } => "/cartas",
         Route::NewsIndex { .. } | Route::NewsShow { .. } => "/noticias",
-        Route::CompetitiveIndex { .. } | Route::CompetitiveShow { .. } => "/treinador",
+        Route::CompetitiveIndex { .. } | Route::CompetitiveShow { .. } => "/competitivo",
         Route::Buy { .. } => "/buy",
-        Route::Arena {}
-        | Route::TeamsIndex {}
+        Route::Arena {} => "/batalha",
+        Route::TeamsIndex {}
         | Route::TeamNew { .. }
         | Route::TeamEdit { .. }
         | Route::TeamShow { .. }
         | Route::TeamAnalysis { .. }
-        | Route::PublicTeam { .. } => "/treinador",
+        | Route::PublicTeam { .. } => "/times",
         Route::Profile {} | Route::Login {} | Route::Register {} => "/perfil",
         _ => "",
     }

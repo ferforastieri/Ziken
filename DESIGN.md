@@ -6,11 +6,11 @@ A composição alterna cabeçalho grafite, coral `#ff5626` nas ações, amarelo 
 
 ## Navegação e composição
 
-- Início abre com o Ziken Grade, seguido de galeria e atalhos. O topo reúne Início, Grading, Galeria, Loja, Painel e Treinador, com acesso à busca, conversa e menu. Conta, moderação quando permitida e links legais ficam no menu.
-- A galeria usa cartas cadastradas e preços de referência originais, com ficha de catálogo, seleção por toque ou teclado e gesto horizontal. Os controles anterior e próximo oferecem a mesma ação sem gesto.
-- O Painel reúne laudos, preços e o último time disponível na conta. O Treinador apresenta os integrantes desse time selecionáveis e dá acesso a Times, Batalha e Pokédex.
+- A marca abre o Início. A navegação do desktop passa por Cartas, Grading, Loja, VideoGame, Notícias, Treinador, Chat e Perfil ou Entrar. VideoGame reúne Times, Competitivo e Batalha. No celular, as seções ficam no menu sob o cabeçalho. O favicon usa o símbolo Rastro.
+- Em Cartas, uma coleção TCG com imagens alimenta o carrossel de cada visita. O catálogo reúne as coleções TCG e Pocket e a Pokédex. O filtro nacional consulta o índice de espécies do TCGdex ao aplicar. O servidor cruza os IDs de cartas com o catálogo local e mantém a resposta da fonte por uma hora. Os controles anterior e próximo oferecem a mesma ação que o gesto horizontal.
+- O Treinador reúne a formação mais recente, laudos, preços de referência, perfil e atalhos. O painel antigo encaminha para o Treinador.
 - A conversa mantém fundo claro, histórico à esquerda no desktop e acesso a Recentes no celular. O painel lateral e a página completa usam o mesmo compositor. Expandir conserva rascunho, mensagens e carta em foco. A consulta de preço aponta para a ficha e para a loja filtrada; reservas dependem do estoque e de confirmação.
-- Páginas de serviço usam cabeçalhos e superfícies compartilhados. Estados vazios, carregamento e erro usam textos específicos. Use área de toque de 44 px, foco visível, áreas seguras e controles que também funcionem por teclado.
+- Páginas de serviço usam títulos compactos e superfícies compartilhadas. Estados vazios, carregamento e erro usam textos específicos. Use área de toque de 44 px, foco visível, áreas seguras e controles que também funcionem por teclado.
 
 ## Estilos
 

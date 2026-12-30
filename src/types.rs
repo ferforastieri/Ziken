@@ -179,6 +179,10 @@ pub struct CardSetSummary {
 pub struct CardSetsData {
     pub sets: Vec<CardSetSummary>,
     pub domain: String,
+    #[serde(default)]
+    pub pokemon: Option<PokemonDetail>,
+    #[serde(default)]
+    pub species_cards_unavailable: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

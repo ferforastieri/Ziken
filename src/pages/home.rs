@@ -48,7 +48,7 @@ pub(super) fn ImpactIntro(card: Option<Card>) -> Element {
             }
         }
         nav { class: "impact-strip", aria_label: "Explore o Ziken",
-            for (href, label) in [("/cartas", "Cartas"), ("/grade", "Grading"), ("/buy", "Loja"), ("/pokedex", "Pokédex"), ("/times", "Times"), ("/competitivo", "Competitivo")] {
+            for (href, label) in [("/cartas", "Cartas"), ("/grade", "Grading"), ("/buy", "Loja"), ("/cartas?catalogo=pokedex", "Pokédex"), ("/times", "Times"), ("/competitivo", "Competitivo")] {
                 Link { key: "{href}", to: href, "{label}" }
             }
         }

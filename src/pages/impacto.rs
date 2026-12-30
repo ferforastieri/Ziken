@@ -12,22 +12,14 @@ pub fn Conversation() -> Element {
     rsx! {}
 }
 
-#[component]
-pub fn Gallery() -> Element {
-    rsx! {
-        document::Title { "Galeria · Ziken TVCG" }
-        CardGallery {}
-        HubLinks {}
-    }
-}
-
 fn cycle(index: usize, count: usize, forward: bool) -> usize {
     (index + if forward { 1 } else { count - 1 }) % count
 }
 
 #[component]
 pub fn CardGallery(#[props(default)] cover: bool) -> Element {
-    let resource = use_resource(|| api::get::<Vec<Card>>("/api/galeria"));
+    let resource =
+        use_resource(move || api::get::<Vec<Card>>(if cover { "/api/galeria" } else { "/api/cartas/destaque" }));
     let snapshot = resource.read().clone();
     let first = snapshot
         .as_ref()
@@ -42,15 +34,15 @@ pub fn CardGallery(#[props(default)] cover: bool) -> Element {
             None => rsx! { PageSkeleton {} },
             Some(Err(error)) => rsx! { ErrorState { title: "Não foi possível carregar a galeria".to_owned(), description: Some(error.message) } },
             Some(Ok(cards)) if cards.is_empty() => rsx! {
-                section { class: "impact-empty", h2 { "Galeria" } p { "Nenhuma carta disponível na galeria." } Link { to: "/cartas", class: "dex-btn", "Ver catálogo" } }
+                section { class: "impact-empty", h2 { "Galeria" } p { "Nenhuma carta disponível na galeria." } }
             },
-            Some(Ok(cards)) => rsx! { GalleryStage { cards } },
+            Some(Ok(cards)) => rsx! { GalleryStage { cards, cover } },
         }
     }
 }
 
 #[component]
-fn GalleryStage(cards: Vec<Card>) -> Element {
+fn GalleryStage(cards: Vec<Card>, cover: bool) -> Element {
     let mut index = use_signal(|| 0usize);
     let mut touch = use_signal(|| None::<f64>);
     let mut host = use_context::<ChatHost>();
@@ -63,7 +55,7 @@ fn GalleryStage(cards: Vec<Card>) -> Element {
     let price = format_money(card.price_usd, "USD").or_else(|| format_money(card.price_eur, "EUR"));
     let focus_card = FocusCard::from(card);
     rsx! {
-        section { class: "impact-gallery", aria_label: "Galeria de cartas",
+        section { class: if cover { "impact-gallery" } else { "impact-gallery impact-cards-spotlight" }, aria_label: "Galeria de cartas",
             div { aria_live: "polite",
                 p { class: "impact-kicker", "Coleção em foco · {selected + 1} de {count}" }
                 h2 { "{card.name}" }
@@ -117,7 +109,7 @@ fn GalleryStage(cards: Vec<Card>) -> Element {
             div { class: "dex-inline impact-centered",
                 Link { to: details, class: "dex-btn dex-btn-a", "Conhecer a carta" }
                 button { class: "dex-btn", onclick: move |_| host.open(Some(focus_card.clone())), "Perguntar ao Ziken" }
-                Link { to: "/cartas", class: "impact-under", "Catálogo completo" }
+                if cover { Link { to: "/cartas", class: "impact-under", "Catálogo completo" } }
             }
         }
     }
@@ -129,8 +121,7 @@ pub fn HubLinks() -> Element {
         section { class: "impact-hubs",
             h2 { "Seu espaço" }
             div { class: "impact-hub-grid",
-                Link { to: "/painel", class: "impact-gate", small { "Laudos e preços" } strong { "Meu painel ↗" } }
-                Link { to: "/treinador", class: "impact-gate", small { "Times e batalhas" } strong { "Treinador ↗" } }
+                Link { to: "/treinador", class: "impact-gate", small { "Formação, laudos e preços" } strong { "Treinador ↗" } }
                 Link { to: "/conversa", class: "impact-gate", small { "Consulte o assistente" } strong { "Chat Ziken ↗" } }
             }
         }
@@ -138,7 +129,7 @@ pub fn HubLinks() -> Element {
 }
 
 #[component]
-pub fn Dashboard() -> Element {
+pub fn Trainer() -> Element {
     let state = use_app_state();
     let reports = use_resource(move || async move {
         if (state.authenticated)() {
@@ -149,15 +140,25 @@ pub fn Dashboard() -> Element {
     });
     let prices = use_resource(|| api::get::<Vec<Card>>("/api/galeria"));
     rsx! {
-        document::Title { "Meu painel · Ziken TVCG" }
-        PokedexPage { title: "Meu painel".to_owned(), kicker: "Minha coleção".to_owned(),
+        document::Title { "Treinador · Ziken TVCG" }
+        PokedexPage { title: "Treinador".to_owned(), kicker: "Formação e coleção".to_owned(),
             div { class: "dex-inline",
                 Link { to: "/grade", class: "dex-btn dex-btn-a", "Nova avaliação" }
-                Link { to: "/perfil", class: "dex-btn", "Perfil" }
+                if (state.authenticated)() {
+                    Link { to: "/perfil", class: "dex-btn", "Perfil" }
+                } else {
+                    Link { to: "/login", class: "dex-btn", "Entrar" }
+                    Link { to: "/register", class: "dex-btn", "Criar conta" }
+                }
             }
             div { class: "impact-hub-grid impact-dashboard",
                 section { class: "impact-module",
-                    h2 { "Último laudo" }
+                    h2 { img { src: asset!("/assets/brand/poke-ball.png"), alt: "" } "Minha formação" }
+                    LatestTeam {}
+                    Link { to: "/times", class: "impact-under", "Ver meus times →" }
+                }
+                section { class: "impact-module",
+                    h2 { img { src: asset!("/assets/brand/journal.png"), alt: "" } "Último laudo" }
                     match reports.read().as_ref() {
                         None => rsx! { p { "Carregando laudos…" } },
                         Some(None) => rsx! { Link { to: "/login", class: "dex-link", "Entre para acessar seus laudos." } },
@@ -174,7 +175,7 @@ pub fn Dashboard() -> Element {
                     Link { to: "/grade", class: "impact-under", "Abrir Ziken Grade →" }
                 }
                 section { class: "impact-module",
-                    h2 { "Preços de cartas" }
+                    h2 { img { src: asset!("/assets/brand/blue-card.png"), alt: "" } "Preços de cartas" }
                     match prices.read().as_ref() {
                         None => rsx! { p { "Carregando preços…" } },
                         Some(Err(error)) => rsx! { p { role: "alert", "{error.message}" } },
@@ -191,20 +192,20 @@ pub fn Dashboard() -> Element {
                             }
                         },
                     }
-                    Link { to: "/galeria", class: "impact-under", "Ver galeria →" }
+                    Link { to: "/cartas", class: "impact-under", "Ver cartas →" }
                 }
-                section { class: "impact-module",
-                    h2 { "Meu time" }
-                    LatestTeam {}
-                    Link { to: "/times", class: "impact-under", "Ver meus times →" }
-                }
-                section { class: "impact-module",
-                    h2 { "Loja" }
-                    Link { to: "/buy", class: "impact-under", "Ver estoque e reservas →" }
-                }
-                section { class: "impact-module",
-                    h2 { "Chat Ziken" }
-                    Link { to: "/conversa", class: "impact-under", "Abrir conversa →" }
+            }
+            nav { class: "impact-trainer-links", aria_label: "Atalhos do treinador",
+                for (href, label, icon) in [
+                    ("/batalha", "Batalha", asset!("/assets/brand/ultra-ball.png")),
+                    ("/competitivo", "Competitivo", asset!("/assets/brand/vs-seeker.png")),
+                    ("/buy", "Loja", asset!("/assets/brand/great-ball.png")),
+                    ("/conversa", "Chat", asset!("/assets/brand/rotom-phone.png")),
+                ] {
+                    Link { key: "{href}", to: href, class: "dex-btn",
+                        img { src: icon, alt: "" }
+                        {label}
+                    }
                 }
             }
         }
@@ -286,27 +287,6 @@ fn Roster(team: TeamView) -> Element {
         div { class: "dex-inline",
             Link { to: format!("/times/{}", team.id), class: "dex-link", "Ver time" }
             Link { to: format!("/times/{}/analise", team.id), class: "dex-link", "Ver análise" }
-        }
-    }
-}
-
-#[component]
-pub fn Trainer() -> Element {
-    rsx! {
-        document::Title { "Treinador · Ziken TVCG" }
-        PokedexPage { title: "Vamos jogar?".to_owned(), kicker: "Área do treinador".to_owned(),
-            div { class: "impact-trainer",
-                section { class: "impact-module impact-trainer-team", h2 { "Minha formação" } LatestTeam {} }
-                div { class: "impact-hub-grid",
-                    for (href, title, description) in [
-                        ("/times", "Times", "Minha formação"), ("/batalha", "Batalha", "Entrar na arena"),
-                        ("/pokedex", "Pokédex", "Consultar Pokémon"), ("/galeria", "Cartas", "Ver galeria"),
-                        ("/grade", "Grading", "Ver laudos"), ("/conversa", "Chat", "Pedir ajuda"),
-                    ] {
-                        Link { key: "{href}", to: href, class: "impact-gate", small { "{description}" } strong { "{title} ↗" } }
-                    }
-                }
-            }
         }
     }
 }

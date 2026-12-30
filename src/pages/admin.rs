@@ -387,7 +387,7 @@ pub fn AdminNewsShow(article: i64) -> Element {
             rsx! {
                 document::Title { "{title}" }
                 PokedexPage {
-                    title: "REVISÃO DE NOTÍCIA".to_string(),
+                    title: article_data.title.clone(),
                     kicker: "MODERAÇÃO · FONTE E HISTÓRICO".to_string(),
                     meta: Some("ADMIN".to_string()),
                     PokedexBack { href: "/admin/noticias".to_string(), "Voltar ao livro de registro" }
@@ -408,7 +408,6 @@ pub fn AdminNewsShow(article: i64) -> Element {
                                     " · {author}"
                                 }
                             }
-                            h1 { class: "dex-section-title mt-2 text-4xl leading-[0.95] sm:text-5xl", {article_data.title.clone()} }
                             a {
                                 href: "{article_data.url}",
                                 target: "_blank",

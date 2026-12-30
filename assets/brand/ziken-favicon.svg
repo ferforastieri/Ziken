@@ -1,8 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
-  <title>Ziken</title>
-  <rect width="96" height="96" rx="22" fill="#ff9858"/>
-  <path fill="#171619" d="M3 11 37 20 29 4 60 19 58 8 83 27 94 46 74 41 39 70 91 61 72 85 8 92 14 68 49 39 23 39Z"/>
-  <path fill="#ff9858" d="M48 26 73 30 62 35 54 34Z"/>
-  <path fill="#ff5427" d="m44 64 30-23 12 7-20 3 8 3Z"/>
-  <path fill="#ff5427" d="M18 78 65 72 24 82Z"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ziken" viewBox="0 0 112 112"><rect width="112" height="112" rx="23" fill="#171615"/><g transform="translate(10 10) scale(.92)"><g id="simbolo" fill="#ff673e"><path fill-rule="evenodd" d="M2 17Q26 20 47 10L39 18Q75 5 91 30Q98 34 97 50L83 44L50 68Q72 69 100 53Q84 90 27 94L44 84Q28 89 1 85L49 42Q17 44 6 30L38 32Q13 28 2 17ZM53 28L78 27L70 33Z"/></g></g></svg>

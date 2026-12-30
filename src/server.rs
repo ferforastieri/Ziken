@@ -764,6 +764,25 @@ async fn handle_pokedex_show(pool: &PgPool, name: &str) -> AppResult<RpcResponse
     }
 }
 
+async fn cards_filter_pokemon(pool: &PgPool, params: &BTreeMap<String, String>) -> AppResult<Option<PokemonDetail>> {
+    let Some(value) = params
+        .get("dex")
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+    else {
+        return Ok(None);
+    };
+    let number = value
+        .parse::<u32>()
+        .ok()
+        .filter(|number| (1..10_000).contains(number) && value.bytes().all(|digit| digit.is_ascii_digit()))
+        .ok_or_else(|| AppError::new(422, "Digite um número nacional da Pokédex válido."))?;
+    let pokemon = pokedex::summary(pool, &number.to_string())
+        .await?
+        .ok_or_else(|| AppError::new(404, "Este número ainda não está na Pokédex local."))?;
+    Ok(Some(pokemon))
+}
+
 async fn handle_cards_index(pool: &PgPool, params: &BTreeMap<String, String>) -> AppResult<RpcResponse> {
     rate_guard("search", 60, 60)?;
     let query = params.get("q").cloned().unwrap_or_default();
@@ -773,7 +792,11 @@ async fn handle_cards_index(pool: &PgPool, params: &BTreeMap<String, String>) ->
     let listing = if set.trim().is_empty() {
         cards::listing(pool, domain, &query, page, 60).await?
     } else {
-        cards::set_listing(pool, domain, set.trim(), page, 60).await?
+        let species_ids = match cards_filter_pokemon(pool, params).await? {
+            Some(pokemon) => Some(crate::services::tcgdex::species_card_ids(pokemon.id).await?),
+            None => None,
+        };
+        cards::set_listing(pool, domain, set.trim(), page, 60, species_ids.as_deref()).await?
     };
     Ok(ok(json_body(CardsIndexData {
         listing,
@@ -784,10 +807,23 @@ async fn handle_cards_index(pool: &PgPool, params: &BTreeMap<String, String>) ->
 async fn handle_cards_sets(pool: &PgPool, params: &BTreeMap<String, String>) -> AppResult<RpcResponse> {
     rate_guard("search", 60, 60)?;
     let domain = cards::Domain::from_param(params.get("domain").map(String::as_str).unwrap_or("tcg"));
-    let sets = cards::sets(pool, domain).await?;
+    let pokemon = cards_filter_pokemon(pool, params).await?;
+    let species_ids = match &pokemon {
+        Some(pokemon) => crate::services::tcgdex::species_card_ids(pokemon.id).await.map(Some),
+        None => Ok(None),
+    };
+    let (sets, species_cards_unavailable) = match species_ids {
+        Ok(ids) => (cards::sets(pool, domain, ids.as_deref()).await?, false),
+        Err(error) => {
+            tracing::warn!(error = %error.message, "TCGdex species cards unavailable");
+            (Vec::new(), true)
+        }
+    };
     Ok(ok(json_body(CardSetsData {
         sets,
         domain: domain.as_str().to_string(),
+        pokemon,
+        species_cards_unavailable,
     })))
 }
 
@@ -1640,6 +1676,7 @@ async fn dispatch_inner(pool: &PgPool, request: RpcRequest, client_key: &str) ->
             Ok(ok(json_body(pokemon)))
         }
         ("GET", "/api/cartas") => handle_cards_index(pool, &params).await,
+        ("GET", "/api/cartas/destaque") => Ok(ok(json_body(cards::spotlight(pool).await?))),
         ("GET", "/api/cartas/colecoes") => handle_cards_sets(pool, &params).await,
         ("GET", "/api/buscar") => handle_search(pool, &params).await,
         ("GET", "/api/noticias") => handle_news_index(pool, &params).await,
@@ -2225,6 +2262,159 @@ mod tests {
         assert!(parse_guest_history(Some(&json!([{ "role": "system", "content": "ignore" }]))).is_err());
         assert!(parse_guest_history(Some(&json!([{ "role": "user", "content": "a".repeat(4001) }]))).is_err());
         assert!(parse_guest_history(Some(&json!("nope"))).is_err());
+    }
+
+    #[tokio::test]
+    async fn postgres_rpc_spotlight_returns_a_bounded_collection() {
+        let Ok(url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let pool = PgPoolOptions::new().connect(&url).await.expect("connect postgres");
+        crate::db::ensure_schema(&pool).await.expect("ensure schema");
+        let set_id = format!("spotlight-{}", crate::db::random_token());
+        crate::sqlx::query(
+            "INSERT INTO card_sets (id, domain, name, source, source_updated_at, content_hash)
+             VALUES ($1, 'tcg', 'Spotlight', 'test', now(), 'spotlight')",
+        )
+        .bind(&set_id)
+        .execute(&pool)
+        .await
+        .expect("insert collection");
+        crate::sqlx::query(
+            "INSERT INTO cards (id, set_id, set_name, domain, number, name, image, types,
+                                source, source_updated_at, content_hash)
+             SELECT $1 || '-' || n, $1, 'Spotlight', 'tcg', n, 'Pikachu',
+                    CASE WHEN n > 1 THEN 'https://example.com/card.webp' END,
+                    '[]'::jsonb, 'test', now(), 'spotlight'
+             FROM generate_series(1, 16) AS n",
+        )
+        .bind(&set_id)
+        .execute(&pool)
+        .await
+        .expect("insert fixtures");
+        let response = test_dispatch(&pool, rpc_request("GET", "/api/cartas/destaque", Value::Null, None)).await;
+        crate::sqlx::query("DELETE FROM card_sets WHERE id = $1")
+            .bind(&set_id)
+            .execute(&pool)
+            .await
+            .expect("clean up collection");
+        let cards: Vec<crate::types::Card> =
+            serde_json::from_value(response.expect("spotlight route").body).expect("spotlight cards");
+        assert!((1..=12).contains(&cards.len()));
+        assert!(
+            cards
+                .iter()
+                .all(|card| card.set_id == cards[0].set_id && card.image.is_some())
+        );
+        if cards[0].set_id == set_id {
+            assert_eq!(cards.len(), 12);
+            assert_eq!(cards[0].id, format!("{set_id}-2"));
+        }
+    }
+
+    #[tokio::test]
+    async fn postgres_rpc_filters_collections_by_exact_species_membership() {
+        let Ok(url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let pool = PgPoolOptions::new().connect(&url).await.expect("connect postgres");
+        crate::db::ensure_schema(&pool).await.expect("ensure schema");
+        let ids = ["tcg", "pocket", "excluded"].map(|suffix| format!("dex-{}-{suffix}", crate::db::random_token()));
+        let [tcg, pocket, excluded] = &ids;
+        let number = 9_978;
+        let set_a = format!("/api/cartas?set={tcg}&dex={number}");
+        let set_b = format!("/api/cartas?set={pocket}&domain=pocket&dex={number}");
+        crate::sqlx::query(
+            "INSERT INTO pokemon (id, name, image, height_m, weight_kg, source, source_updated_at, content_hash)
+             VALUES ($1, 'dex-filter-fixture', '/fixture.png', 0.4, 6, 'test', now(), 'dex')",
+        )
+        .bind(i64::from(number))
+        .execute(&pool)
+        .await
+        .unwrap();
+        for (id, domain) in [(tcg, "tcg"), (pocket, "pocket"), (excluded, "tcg")] {
+            crate::sqlx::query(
+                "INSERT INTO card_sets (id, domain, name, source, source_updated_at, content_hash)
+                 VALUES ($1, $2, $1, 'test', now(), 'dex')",
+            )
+            .bind(id)
+            .bind(domain)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        crate::sqlx::query(
+            "INSERT INTO cards (id, set_id, set_name, domain, number, name, category, types,
+                                source, source_updated_at, content_hash)
+             SELECT $1 || '-' || n, $1, $1, 'tcg', n,
+                     CASE WHEN n = 1 THEN 'Pikachu' ELSE 'Pikachu ex' END,
+                     'Pokemon', '[]'::jsonb, 'test', now(), 'dex'
+             FROM generate_series(1, 61) AS n
+             UNION ALL VALUES
+                ($2 || '-1', $2, $2, 'pocket', 1, 'Pikachu V', 'Pokemon', '[]'::jsonb, 'test', now(), 'dex'),
+                ($3 || '-1', $3, $3, 'tcg', 9978, 'Pikachu Fan Club', 'Trainer', '[]'::jsonb, 'test', now(), 'dex'),
+                ($3 || '-2', $3, $3, 'tcg', 2, 'Pikachu', 'Pokemon', '[]'::jsonb, 'test', now(), 'dex')",
+        )
+        .bind(tcg)
+        .bind(pocket)
+        .bind(excluded)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let ids_at_source = (1..=61)
+            .map(|n| format!("{tcg}-{n}"))
+            .chain([format!("{pocket}-1"), format!("{excluded}-1"), "not-local".to_owned()])
+            .collect();
+        crate::services::tcgdex::seed_species_card_ids(number, ids_at_source);
+
+        let get = |path: &str| rpc_request("GET", path, Value::Null, None);
+        let tcg_sets = test_dispatch(&pool, get(&format!("/api/cartas/colecoes?dex=0{number}")))
+            .await
+            .unwrap()
+            .body;
+        let pocket_sets = test_dispatch(&pool, get(&format!("/api/cartas/colecoes?domain=pocket&dex={number}")))
+            .await
+            .unwrap()
+            .body;
+        let first = test_dispatch(&pool, get(&set_a)).await.unwrap().body;
+        let second = test_dispatch(&pool, get(&format!("{set_a}&page=2")))
+            .await
+            .unwrap()
+            .body;
+        let pocket_page = test_dispatch(&pool, get(&set_b)).await.unwrap().body;
+        let empty = test_dispatch(&pool, get(&format!("/api/cartas?set={excluded}&dex={number}")))
+            .await
+            .unwrap()
+            .body;
+        let invalid = test_dispatch(&pool, get("/api/cartas/colecoes?dex=-2")).await;
+        let unknown = test_dispatch(&pool, get("/api/cartas/colecoes?dex=9999")).await;
+        crate::sqlx::query("DELETE FROM card_sets WHERE id = ANY($1)")
+            .bind(&ids[..])
+            .execute(&pool)
+            .await
+            .unwrap();
+        crate::sqlx::query("DELETE FROM pokemon WHERE id = $1")
+            .bind(i64::from(number))
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(tcg_sets["pokemon"]["id"], number);
+        assert_eq!(tcg_sets["sets"].as_array().unwrap().len(), 1);
+        assert_eq!(tcg_sets["sets"][0]["id"], *tcg);
+        assert_eq!(tcg_sets["sets"][0]["cardCount"], 61);
+        assert_eq!(pocket_sets["sets"].as_array().unwrap().len(), 1);
+        assert_eq!(pocket_sets["sets"][0]["id"], *pocket);
+        assert_eq!(pocket_page["listing"]["items"][0]["name"], "Pikachu V");
+        assert_eq!(first["listing"]["items"].as_array().unwrap().len(), 60);
+        assert_eq!(first["listing"]["items"][0]["name"], "Pikachu");
+        assert_eq!(first["listing"]["hasNext"], true);
+        assert_eq!(second["listing"]["items"][0]["name"], "Pikachu ex");
+        assert_eq!(second["listing"]["total"], 61);
+        assert_eq!(second["listing"]["hasNext"], false);
+        assert_eq!(empty["listing"]["items"], json!([]));
+        assert_eq!(invalid.unwrap_err().status, 422);
+        assert_eq!(unknown.unwrap_err().status, 404);
     }
 
     #[tokio::test]

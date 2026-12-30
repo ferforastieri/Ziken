@@ -251,7 +251,7 @@ pub fn NewsShow(slug: String) -> Element {
             rsx! {
                 document::Title { "{document_title}" }
                 PokedexPage {
-                    title: "RECORTE".to_string(),
+                    title: article.title.clone(),
                     kicker: "ARQUIVO DE NOTÍCIAS · FONTE ORIGINAL".to_string(),
                     meta: Some(article.source_name.clone()),
                     PokedexBack { href: "/noticias".to_string(), "Voltar aos recortes" }
@@ -266,7 +266,6 @@ pub fn NewsShow(slug: String) -> Element {
                                     " · {author}"
                                 }
                             }
-                            h1 { class: "dex-section-title", style: "font-size: 18px; margin-top: 6px", {article.title.clone()} }
 
                             if let Some(summary) = summary_text.clone() {
                                 p { class: "dex-prose", style: "font-size: 19px", {summary} }

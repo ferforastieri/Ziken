@@ -400,6 +400,30 @@ pub async fn gallery(pool: &PgPool) -> AppResult<Vec<Card>> {
     }
 }
 
+pub async fn spotlight(pool: &PgPool) -> AppResult<Vec<Card>> {
+    let set_id: Option<String> = crate::sqlx::query_scalar(
+        "SELECT s.id FROM card_sets s
+         WHERE s.domain = 'tcg' AND EXISTS (
+             SELECT 1 FROM cards c WHERE c.set_id = s.id AND nullif(c.image, '') IS NOT NULL
+         )
+         ORDER BY random() LIMIT 1",
+    )
+    .fetch_optional(pool)
+    .await?;
+    let Some(set_id) = set_id else {
+        return Ok(Vec::new());
+    };
+    let rows = crate::sqlx::query(
+        "SELECT id, set_id, set_name, set_release_date, local_id, number, name, image, rarity, category, hp, types
+         FROM cards WHERE set_id = $1 AND nullif(image, '') IS NOT NULL
+         ORDER BY number NULLS LAST, id LIMIT 12",
+    )
+    .bind(set_id)
+    .fetch_all(pool)
+    .await?;
+    cards_from(pool, rows.iter().map(card_row).collect()).await
+}
+
 async fn curated(pool: &PgPool, ids: &[&str]) -> AppResult<Vec<Card>> {
     let rows = crate::sqlx::query(
         "SELECT id, set_id, set_name, set_release_date, local_id, number, name, image, rarity, category, hp, types
@@ -416,19 +440,22 @@ async fn curated(pool: &PgPool, ids: &[&str]) -> AppResult<Vec<Card>> {
     Ok(ids.iter().filter_map(|id| by_id.remove(*id)).collect())
 }
 
-pub async fn sets(pool: &PgPool, domain: Domain) -> AppResult<Vec<CardSetSummary>> {
+pub async fn sets(pool: &PgPool, domain: Domain, species_ids: Option<&[String]>) -> AppResult<Vec<CardSetSummary>> {
     let rows = crate::sqlx::query(
         "SELECT s.id, s.domain, s.name, s.release_date, s.logo,
                 count(c.id) AS card_count,
                 (array_agg(c.image ORDER BY c.number NULLS LAST, c.id) FILTER (WHERE nullif(c.image,'') IS NOT NULL))[1] AS cover,
                 COALESCE(s.card_count_total, s.card_count_official, count(c.id)) AS total
          FROM card_sets s
-         LEFT JOIN cards c ON c.set_id = s.id
+         LEFT JOIN cards c ON c.set_id = s.id AND c.domain = s.domain
+              AND ($2::text[] IS NULL OR (c.id = ANY($2) AND c.category = 'Pokemon'))
          WHERE s.domain = $1
          GROUP BY s.id, s.domain, s.name, s.release_date, s.logo, s.card_count_total, s.card_count_official
-         ORDER BY s.release_date DESC NULLS LAST, s.name",
+         HAVING $2::text[] IS NULL OR count(c.id) > 0
+         ORDER BY s.release_date DESC NULLS LAST, s.name, s.id",
     )
     .bind(domain.as_str())
+    .bind(species_ids)
     .fetch_all(pool)
     .await?;
     Ok(rows
@@ -461,6 +488,7 @@ pub async fn set_listing(
     set_id: &str,
     page: u32,
     per_page: u32,
+    species_ids: Option<&[String]>,
 ) -> AppResult<CardListing> {
     let page = page.max(1);
     let per_page = per_page.max(1);
@@ -472,17 +500,25 @@ pub async fn set_listing(
     let Some(set) = set else {
         return Ok(empty_listing(domain, page, per_page, None));
     };
-    let total: i64 = crate::sqlx::query_scalar("SELECT count(*) FROM cards WHERE set_id = $1")
-        .bind(set_id)
-        .fetch_one(pool)
-        .await?;
-    let rows = crate::sqlx::query(
-        "SELECT id, set_id, set_name, set_release_date, local_id, number, name, image, rarity, category, hp, types
-         FROM cards WHERE set_id = $1
-         ORDER BY number, local_id
-         LIMIT $2 OFFSET $3",
+    let total: i64 = crate::sqlx::query_scalar(
+        "SELECT count(*) FROM cards WHERE set_id = $1 AND domain = $2
+         AND ($3::text[] IS NULL OR (id = ANY($3) AND category = 'Pokemon'))",
     )
     .bind(set_id)
+    .bind(domain.as_str())
+    .bind(species_ids)
+    .fetch_one(pool)
+    .await?;
+    let rows = crate::sqlx::query(
+        "SELECT id, set_id, set_name, set_release_date, local_id, number, name, image, rarity, category, hp, types
+         FROM cards WHERE set_id = $1 AND domain = $2
+         AND ($3::text[] IS NULL OR (id = ANY($3) AND category = 'Pokemon'))
+         ORDER BY number, local_id, id
+         LIMIT $4 OFFSET $5",
+    )
+    .bind(set_id)
+    .bind(domain.as_str())
+    .bind(species_ids)
     .bind(i64::from(per_page))
     .bind(i64::from(page - 1) * i64::from(per_page))
     .fetch_all(pool)
