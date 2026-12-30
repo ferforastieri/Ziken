@@ -97,7 +97,13 @@ pub async fn conversations(pool: &PgPool, user_id: i64) -> AppResult<Vec<ChatCon
         .collect())
 }
 
-pub async fn send(pool: &PgPool, user_id: i64, content: &str, conversation_id: Option<i64>) -> AppResult<i64> {
+pub async fn send(
+    pool: &PgPool,
+    user_id: i64,
+    content: &str,
+    conversation_id: Option<i64>,
+    card_id: Option<&str>,
+) -> AppResult<i64> {
     let conversation_id: i64 = match conversation_id {
         Some(id) => {
             let found: Option<i64> =
@@ -158,6 +164,11 @@ pub async fn send(pool: &PgPool, user_id: i64, content: &str, conversation_id: O
         history = history.split_off(history.len() - HISTORY);
     }
 
+    if let (Some(card_id), Some((role, content))) = (card_id, history.last_mut())
+        && role == "user"
+    {
+        *content = with_card_context(content, Some(card_id));
+    }
     let reply = complete(pool, Some(user_id), &history).await?;
     let now = now_db();
     crate::sqlx::query(
@@ -184,13 +195,25 @@ pub async fn send(pool: &PgPool, user_id: i64, content: &str, conversation_id: O
     Ok(conversation_id)
 }
 
-pub async fn guest_reply(pool: &PgPool, content: &str, history: &[(String, String)]) -> AppResult<ChatMessageView> {
+fn with_card_context(content: &str, card_id: Option<&str>) -> String {
+    match card_id {
+        Some(id) => format!("{content}\nCarta em foco no catálogo Ziken (ID): {id}"),
+        None => content.to_owned(),
+    }
+}
+
+pub async fn guest_reply(
+    pool: &PgPool,
+    content: &str,
+    history: &[(String, String)],
+    card_id: Option<&str>,
+) -> AppResult<ChatMessageView> {
     let mut history = history.to_vec();
     let keep = HISTORY.saturating_sub(1);
     if history.len() > keep {
         history = history.split_off(history.len() - keep);
     }
-    history.push(("user".to_string(), content.to_string()));
+    history.push(("user".to_string(), with_card_context(content, card_id)));
     let reply = complete(pool, None, &history).await?;
     Ok(ChatMessageView {
         role: "assistant".to_string(),

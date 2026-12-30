@@ -368,17 +368,17 @@ impl FormState {
 }
 
 #[component]
-pub fn TeamNew() -> Element {
-    rsx! { TeamFormPage { team_id: None } }
+pub fn TeamNew(#[props(default)] pokemon: Option<String>) -> Element {
+    rsx! { TeamFormPage { team_id: None, pokemon } }
 }
 
 #[component]
 pub fn TeamEdit(team: i64) -> Element {
-    rsx! { TeamFormPage { team_id: Some(team) } }
+    rsx! { TeamFormPage { team_id: Some(team), pokemon: None } }
 }
 
 #[component]
-fn TeamFormPage(team_id: Option<i64>) -> Element {
+fn TeamFormPage(team_id: Option<i64>, pokemon: Option<String>) -> Element {
     let resource = use_resource(use_reactive!(|(team_id)| async move {
         let path = match team_id {
             Some(id) => format!("/api/teams/{id}/edit"),
@@ -402,12 +402,28 @@ fn TeamFormPage(team_id: Option<i64>) -> Element {
             }
         },
         Some(Ok(data)) => {
-            let initial = FormState::new(&data.options, data.team.as_ref());
+            let mut initial = FormState::new(&data.options, data.team.as_ref());
+            if let Some(names) = pokemon.as_deref().filter(|_| team_id.is_none()) {
+                let mut suggested = Vec::<FormSlot>::new();
+                for name in names.split(',').take(6) {
+                    if data.options.pokemon.iter().any(|option| option.name == name)
+                        && !suggested.iter().any(|slot| slot.species == name)
+                    {
+                        suggested.push(FormSlot {
+                            species: name.to_owned(),
+                            ..FormSlot::blank()
+                        });
+                    }
+                }
+                if !suggested.is_empty() {
+                    initial.slots = suggested;
+                }
+            }
             let team_name = data.team.as_ref().map(|team| team.name.clone());
             let team_format = data.team.as_ref().map(|team| team.format.clone());
             rsx! {
                 TeamFormEditor {
-                    key: "{team_id:?}",
+                    key: "{team_id:?}-{pokemon:?}",
                     team_id,
                     options: data.options,
                     initial,

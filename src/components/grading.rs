@@ -514,7 +514,7 @@ pub fn CertificatePanel(report: GradingReportView) -> Element {
     rsx! {
         div { class: "grading-certificate",
             div { class: "grading-certificate-head",
-                img { src: asset!("/assets/brand/ziken-tvcg.png"), alt: "Ziken TVCG", class: "grading-cert-logo" }
+                img { src: asset!("/assets/brand/ziken-impacto-dark.svg"), alt: "Ziken TVCG", class: "grading-cert-logo" }
                 span { class: "grading-badge grading-badge-soft", "CERTIFICADO DIGITAL · LAUDO VIRTUAL" }
             }
             div { class: "grading-certificate-hero",

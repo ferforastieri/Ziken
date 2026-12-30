@@ -12,11 +12,11 @@ Fãs de Pokémon em português do Brasil que consultam a Pokédex, acompanham pr
 
 ## Product Purpose
 
-O Ziken TVCG é um guia de campo independente que reúne dados públicos de Pokémon, cartas, preços, notícias e competitivo em um só lugar, com um assistente que responde usando essa mesma base e mostra as fontes. O sucesso é o treinador encontrar um dado confiável, entender o contexto e agir sem precisar abrir cinco sites.
+O Ziken TVCG (Trading Videogame Card Gaming) é um guia de campo independente que reúne dados públicos de Pokémon, cartas, preços, notícias e competitivo em um só lugar, com um assistente que responde usando essa mesma base e mostra as fontes. O sucesso é o treinador encontrar um dado confiável, entender o contexto e agir sem precisar abrir cinco sites.
 
 ## Positioning
 
-Um guia de campo curado, não uma enciclopédia genérica: a mesma ficha reúne espécime, tipo, preço de mercado, uso competitivo e notícia relacionada, e o chat responde a partir dessa base com citações. O aviso de projeto de fã e a atribuição das fontes fazem parte do produto.
+O portal reúne fichas especializadas de Pokémon, cartas, preços, competitivo e notícias. O chat responde a partir dessa base com citações. O aviso de projeto de fã e a atribuição das fontes fazem parte do produto.
 
 ## Operating Context
 
@@ -28,16 +28,18 @@ Consultas rápidas durante uma partida ou negociação, comparação de preços 
 - PostgreSQL com pgvector: as 37 tabelas originais preservadas (com a coluna aditiva `card_sets.abbreviation` para a sigla oficial das coleções), `document_chunks.embedding vector(768)`, busca híbrida vetorial/textual e a tabela aditiva `grading_reports` para laudos e certificados do Ziken Grade.
 - IA com Cloudflare Workers AI/AI Gateway: chat com ferramentas tipadas, RAG sobre notícias publicadas, Pokédex, cartas e competitivo, embeddings de 768 dimensões e citações.
 - Dados públicos de PokéAPI, TCGdex e Smogon sincronizados por comandos CLI; mídia/sprites remotos e marca local em `assets/brand/`.
-- Chat autenticado com limite por conta e histórico; visitante vê o campo, mas é convidado a entrar.
+- A conversa aceita visitantes. Uma conta libera histórico privado e limites por usuário. Na galeria e nas fichas, o chat pode receber a carta em foco e consultar o preço de referência. O assistente pode encaminhar para grading, proposta editável de time e estoque, com os respectivos controles de permissão e confirmação.
 - Times privados com link público só de leitura; análise determinística de dano.
 - Ziken Grade: avaliação virtual com IA em envio único e sem campos digitáveis, de cartas (frente, verso e 4 lados obrigatórios; nota ZKN 0 a 10, inspeção em preto e branco e slab 3D, com identificação automática no catálogo interno) e de Pokémon de videogame (1 a 4 prints da tela de summary; raridade e indícios, sem garantir legitimidade), com laudo salvo, certificado digital e link público não listado; exige login e deixa claro que não é certificação oficial PSA/TAG.
-- Sem pagamentos, marketplace ou venda de cartas; fotos são enviadas somente no fluxo autenticado do Ziken Grade e não aparecem no certificado público.
+- Loja em `/buy` com reserva de cartas TCG físicas. A conta confirma a seleção e o total antes da reserva. O administrador cadastra unidades, retira lotes da vitrine e acompanha pedidos. O pacote físico tem conteúdo definido antes da reserva e pode ser revelado carta a carta pelo titular.
+- Pagamento e entrega são combinados com o vendedor fora do Ziken. A área de jogos físicos exibe a vitrine e o detalhe em estado indisponível. Cadastro e reserva de jogos dependem de um modelo comercial próprio. A avaliação de Pokémon de videogames no Ziken Grade está disponível.
+- Fotos são enviadas somente no fluxo autenticado do Ziken Grade. O certificado público usa a imagem do catálogo quando disponível.
 
 ## Brand Commitments
 
 - Nome completo: Ziken TVCG. Usar Ziken na navegação e no assistente.
-- Símbolo em forma de Z e wordmark vetorial próprios. Torchic acompanha o chat.
-- Paleta Torchic e tipografia Archivo / Barlow Condensed conforme [DESIGN.md](DESIGN.md).
+- Símbolo Rastro A e wordmark Crista D. Blaziken protagoniza o Início e Torchic acompanha o chat.
+- Paleta Impacto e tipografia Archivo / Barlow Condensed conforme [DESIGN.md](DESIGN.md).
 - Aviso de projeto de fã e links legais em todas as páginas, inclusive na home.
 
 ## Evidence on Hand

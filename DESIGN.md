@@ -1,26 +1,23 @@
-# Ziken TVCG — identidade Torchic
+# Ziken TVCG — Impacto
 
-**Ziken** é o nome na interface, no chat e nos títulos das páginas. O nome completo aparece nos metadados, no rodapé e na distribuição. O símbolo combina a silhueta de uma ave e a diagonal do Z. O wordmark é um desenho vetorial de cinco letras.
+A direção do Estudo 06 combina o símbolo Rastro A e as letras Crista D. Os lockups vetoriais em `assets/brand/ziken-impacto-dark.svg` e `ziken-impacto-light.svg` têm variações para fundos escuros e claros. Ziken é o nome curto na interface. TVCG significa Trading Videogame Card Gaming.
 
-- Símbolo: `assets/brand/ziken.svg`, usado no favicon e no ícone instalável (`assets/brand/ziken-favicon.svg`, `ziken-favicon.png` e `assets/icon.png`).
-- Lockup completo: `assets/brand/ziken-tvcg.svg` (fonte vetorial) e `assets/brand/ziken-tvcg.png` em alta resolução para o app, inclusive Android nativo. O PNG é um lockup compacto: mantém o Z e o lettering ZIKEN e redesenha o TVCG na base em Barlow Condensed ExtraBold, maior e mais espesso, para continuar legível em cabeçalhos e rodapés pequenos.
-- Laranja Torchic `#ff9858` para o topo e ações principais, grafite `#171619` no fundo, superfícies `#222022`, texto `#f5f6f2`, destaques `#ffb887`. Fichas ilustradas em `#f4d9bb` com tinta `#322022`.
-- Archivo para leitura e controles; Barlow Condensed 800 para títulos. Os sprites mantêm a aparência pixelada; ilustrações e cartas preservam a proporção original.
+A composição alterna cabeçalho grafite, coral `#ff5626` nas ações, amarelo na faixa de navegação e papel quente `#faf6ee` nas páginas. O ferrugem `#a63212` funciona como cor de texto em superfícies claras. Barlow Condensed 800 dá peso aos títulos. Archivo é a fonte de leitura e controles, inclusive no chat. A arte do Blaziken protagoniza o Início e o Torchic identifica o assistente. Reutilize mídia local já atribuída ou imagens do catálogo carregadas sob demanda.
 
-## Navegação
+## Navegação e composição
 
-O cabeçalho, o conteúdo e o rodapé usam a mesma largura máxima de 1440 px e margens internas de 32 px. Em telas menores, as margens passam a 18 px e depois a 14 px. O topo mostra Chat, Pokédex, Cartas, Competitivo e Notícias. Entrar ou Minha conta fica à direita. Times pertence a Competitivo.
-
-Na home, o histórico ocupa a esquerda, a conversa e o formulário ficam no centro e os destaques à direita: três cartas, sugestões de parceiros com dados públicos do Smogon e uma notícia. No celular, o histórico passa para uma faixa horizontal acima da conversa e os destaques ficam abaixo dela. Uma resposta que cite uma espécie pode exibir uma ficha com a ilustração e os atributos da Pokédex.
-
-As coleções precedem a grade de cartas. Na Pokédex, o foco do teclado e o cursor revelam uma carta relacionada; a ficha completa continua acessível por toque. Manter os estados de carregamento, erro, ausência de dados e de conteúdo restrito à conta.
+- Início abre com o Ziken Grade, seguido de galeria e atalhos. O topo reúne Início, Grading, Galeria, Loja, Painel e Treinador, com acesso à busca, conversa e menu. Conta, moderação quando permitida e links legais ficam no menu.
+- A galeria usa cartas cadastradas e preços de referência originais, com ficha de catálogo, seleção por toque ou teclado e gesto horizontal. Os controles anterior e próximo oferecem a mesma ação sem gesto.
+- O Painel reúne laudos, preços e o último time disponível na conta. O Treinador apresenta os integrantes desse time selecionáveis e dá acesso a Times, Batalha e Pokédex.
+- A conversa mantém fundo claro, histórico à esquerda no desktop e acesso a Recentes no celular. O painel lateral e a página completa usam o mesmo compositor. Expandir conserva rascunho, mensagens e carta em foco. A consulta de preço aponta para a ficha e para a loja filtrada; reservas dependem do estoque e de confirmação.
+- Páginas de serviço usam cabeçalhos e superfícies compartilhados. Estados vazios, carregamento e erro usam textos específicos. Use área de toque de 44 px, foco visível, áreas seguras e controles que também funcionem por teclado.
 
 ## Estilos
 
-Editar `assets/app.source.css` e gerar `assets/app.css` com a CLI do Tailwind 4.1.18:
+O CSS compilado é distribuído pelo Dioxus. Edite `assets/app.source.css` e gere `assets/app.css` com a CLI do Tailwind 4.1.18:
 
 ```sh
 tailwindcss -i assets/app.source.css -o assets/app.css --minify
 ```
 
-O CSS compilado é distribuído pelo Dioxus. As fontes locais são registradas em `src/main.rs` para que os URLs correspondam aos arquivos do bundle.
+As fontes locais são registradas em `src/main.rs`. A mesma árvore Dioxus atende a web e o Android nativo. Preserve o redimensionamento com teclado e evite animações contínuas no Android.

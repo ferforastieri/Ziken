@@ -5,15 +5,7 @@ use crate::api;
 use crate::components::controls::{Button, ButtonKind, Input};
 use crate::components::icons::ChevronIcon;
 use crate::components::sprite::brand_pixel;
-use crate::types::{ChatMessageView, ChatResponse, ChatView, Citation, GuestChatResponse};
-
-const SUGGESTIONS: [&str; 3] = [
-    "Qual o preço do Charizard base set?",
-    "Quais são os tipos do Gengar?",
-    "Como montar um time em volta do Blaziken?",
-];
-
-const GREETING: &str = "O que você quer saber sobre Pokémon?";
+use crate::types::{ChatMessageView, ChatResponse, ChatView, Citation, GuestChatResponse, HomeData};
 
 #[component]
 fn LinkedText(text: String) -> Element {
@@ -204,7 +196,9 @@ fn AssistantRow(message: ChatMessageView, is_last: bool) -> Element {
                                         {crate::format::title_case(name)}
                                     }
                                 }
-                                Link {to:"/times/novo",class:"dex-btn","Montar time"}
+                                Link { to: format!("/times/novo?pokemon={}", urlencoding::encode(&names.iter().take(6).map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(","))),
+                                    class: "dex-btn", "Revisar e montar time"
+                                }
                             }
                         }else if let Some(name)=species {SpeciesPanel {name}}
                         if !cards.is_empty(){div {class:"zk-lineup", for id in cards.iter().take(3){AnswerCard{key:"{id}",id:id.to_string()}}}}
@@ -258,42 +252,255 @@ fn Typing() -> Element {
     }
 }
 
+#[derive(Clone, PartialEq)]
+pub struct FocusCard {
+    pub id: String,
+    pub name: String,
+    pub image: Option<String>,
+    pub set_name: String,
+    pub price: Option<String>,
+}
+
+impl From<&crate::types::Card> for FocusCard {
+    fn from(card: &crate::types::Card) -> Self {
+        Self {
+            id: card.id.clone(),
+            name: card.name.clone(),
+            image: card.image.clone(),
+            set_name: card.set_name.clone(),
+            price: crate::format::format_money(card.price_usd, "USD")
+                .or_else(|| crate::format::format_money(card.price_eur, "EUR")),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct ChatHost {
+    pub visible: Signal<bool>,
+    pub focus: Signal<Option<FocusCard>>,
+    pub reset: Signal<u64>,
+}
+
+impl ChatHost {
+    pub fn open(&mut self, card: Option<FocusCard>) {
+        if let Some(card) = card
+            && self.focus.peek().as_ref() != Some(&card)
+        {
+            self.focus.set(Some(card));
+            self.reset += 1;
+        }
+        self.visible.set(true);
+    }
+
+    fn clear(&mut self) {
+        self.focus.set(None);
+        self.reset += 1;
+    }
+}
+
 #[component]
-fn EmptyState(authenticated: bool, choose: EventHandler<String>) -> Element {
-    let portrait = asset!("/assets/brand/255-artwork.png");
+pub fn ChatWorkspace(full: bool, requested: Option<i64>) -> Element {
+    let mut host = use_context::<ChatHost>();
+    let state = crate::components::layout::use_app_state();
+    let navigator = use_navigator();
+    let mut started = use_signal(|| false);
+    let mut selected = use_signal(|| requested);
+    let mut refresh = use_signal(|| 0u64);
+    let mut recent = use_signal(|| false);
+    let mut heading = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let drawer = (host.visible)();
+    let visible = full || drawer;
+    use_effect(use_reactive!(|(full, requested)| {
+        if full {
+            host.visible.set(false);
+        }
+        if let Some(id) = requested {
+            selected.set(Some(id));
+            host.focus.set(None);
+        }
+    }));
+    use_effect(use_reactive!(|(visible, drawer)| {
+        if visible {
+            started.set(true);
+        }
+        if drawer && let Some(node) = heading() {
+            spawn(async move {
+                let _ = node.set_focus(true).await;
+            });
+        }
+    }));
+    let owner = (state.user)().map(|user| user.id);
+    use_effect(use_reactive!(|(owner)| {
+        let _ = owner;
+        host.clear();
+    }));
+
+    let conversation = if host.focus.read().is_some() { None } else { selected() };
+    let reset = (host.reset)();
+    let active = started() || visible;
+    if !active {
+        return rsx! {};
+    }
+    let content = if full {
+        "impact-chat-room"
+    } else if drawer {
+        "impact-chat-drawer"
+    } else {
+        "impact-chat-hidden"
+    };
+    let reset_chat = move |_| {
+        selected.set(None);
+        host.clear();
+        if full && requested.is_some() {
+            navigator.replace(crate::Route::Conversation {});
+        }
+    };
+    let close = move |_| host.visible.set(false);
+    let session = rsx! {
+        ChatSession {
+            key: "{owner:?}-{conversation:?}-{reset}",
+            conversation,
+            authenticated: (state.authenticated)(),
+            updated: move |_| refresh += 1,
+        }
+    };
+
     rsx! {
-        div { class: "dex-empty",
-            div { class: "dex-empty-main",
-                div { class: "dex-empty-dialogue",
-                    span { class: "dex-portrait", aria_hidden: "true",
-                        img { src: "{portrait}", alt: "", width: "96", height: "96" }
-                    }
-                    div { class: "dex-empty-copy",
-                        h2 { {GREETING} }
-                    }
+        if full { document::Title { "Conversa · Ziken TVCG" } }
+        if !full && drawer {
+            button { class: "impact-chat-scrim", aria_label: "Fechar conversa", tabindex: "-1", onclick: close }
+        }
+        section { id: "impact-chat", class: "{content}", aria_label: "Chat Ziken",
+            onkeydown: move |event| {
+                if drawer && event.key() == Key::Named(NamedKey::Escape) {
+                    host.visible.set(false);
                 }
-
-                div { class: "dex-suggestion-box",
-                    p { class: "dex-suggestion-title", "PERGUNTAS" }
-                    for suggestion in SUGGESTIONS {
-                        button {
-                            key: "{suggestion}",
-                            r#type: "button",
-                            class: "dex-menu-option",
-                            onclick: move |_| choose.call(suggestion.to_string()),
-                            span { class: "dex-option-cursor", aria_hidden: "true", ChevronIcon {} }
-                            span { {suggestion} }
-                        }
-                    }
-                }
-
-                if !authenticated {
-                    p { class: "dex-empty-help",
-                        "Converse sem entrar. Crie uma conta se quiser guardar o histórico."
+            },
+            if !full && drawer {
+                header { class: "impact-drawer-head",
+                    strong { tabindex: "-1", onmounted: move |event| heading.set(Some(event.data())), "Chat Ziken" }
+                    div { class: "dex-inline",
+                        button { class: "dex-btn", aria_label: "Nova conversa", onclick: reset_chat, "+" }
+                        Link { class: "dex-btn", to: "/conversa", "Tela inteira ↗" }
+                        button { class: "dex-btn", aria_label: "Fechar conversa", onclick: close, "×" }
                     }
                 }
             }
+            div { class: "impact-chat-frame",
+                aside { class: "impact-chat-nav", aria_label: "Histórico da conversa",
+                    button { class: "os-new-chat", onclick: reset_chat, "Nova conversa +" }
+                    nav { aria_label: "Atalhos do chat",
+                        for (href, title) in [("/grade", "Grading"), ("/buy", "Loja"), ("/cartas", "Cartas"), ("/pokedex", "Pokédex"), ("/times", "Times"), ("/competitivo", "Competitivo"), ("/noticias", "Notícias")] {
+                            Link { key: "{href}", to: href, class: "os-conversation", "{title}" }
+                        }
+                    }
+                    button { class: "impact-history-toggle", aria_expanded: recent(), onclick: move |_| recent.toggle(), "Recentes" }
+                    div { class: if recent() { "impact-chat-history is-open" } else { "impact-chat-history" },
+                        p { class: "impact-kicker", "Recentes" }
+                        ChatHistory { refresh, conversation }
+                    }
+                    if let Some(user) = (state.user)() {
+                        Link { to: "/perfil", class: "impact-chat-account", "{user.name}" }
+                    } else {
+                        Link { to: "/login", class: "impact-chat-account", "Entrar" }
+                    }
+                }
+                {session}
+            }
+        }
+    }
+}
 
+#[component]
+fn ChatHistory(refresh: Signal<u64>, conversation: Option<i64>) -> Element {
+    let state = crate::components::layout::use_app_state();
+    let history = use_resource(move || async move {
+        let _ = refresh();
+        if (state.authenticated)() {
+            Some(api::get::<HomeData>("/api/conversas").await)
+        } else {
+            None
+        }
+    });
+    match history.read().as_ref() {
+        None => rsx! { p { "Carregando histórico…" } },
+        Some(None) => rsx! { p { "Entre para guardar suas conversas." } },
+        Some(Some(Err(error))) => rsx! { p { role: "alert", "{error.message}" } },
+        Some(Some(Ok(data))) => rsx! {
+            if data.conversations.is_empty() { p { "Nenhuma conversa ainda." } }
+            for item in &data.conversations {
+                Link { key: "{item.id}", to: format!("/?conversation={}", item.id), class: "os-conversation",
+                    aria_current: (conversation == Some(item.id)).then_some("page"),
+                    "{item.title}"
+                }
+            }
+        },
+    }
+}
+
+#[component]
+fn ChatSession(conversation: Option<i64>, authenticated: bool, updated: EventHandler<()>) -> Element {
+    let resource = use_resource(use_reactive!(|(conversation, authenticated)| async move {
+        if let Some(id) = conversation.filter(|_| authenticated) {
+            api::get::<HomeData>(&format!("/api/conversas?conversation={id}"))
+                .await
+                .map(|data| data.chat)
+        } else {
+            Ok(None)
+        }
+    }));
+    match resource.read().as_ref() {
+        None => rsx! { p { class: "impact-chat-status", "Carregando conversa…" } },
+        Some(Err(error)) => rsx! { p { class: "impact-chat-status", role: "alert", "{error.message}" } },
+        Some(Ok(chat)) => {
+            rsx! { PokedexChat { chat: chat.clone(), authenticated, conversation_id: conversation, updated } }
+        }
+    }
+}
+
+#[component]
+fn ChatWelcome() -> Element {
+    let state = crate::components::layout::use_app_state();
+    let user = (state.user)();
+    rsx! {
+        div { class: "impact-chat-welcome",
+            img { src: asset!("/assets/brand/255-artwork.png"), alt: "", width: "88", height: "88" }
+            h1 {
+                if let Some(user) = user { "Oi, {user.name}." } else { "Oi, treinador." }
+                br {} em { "O que vamos fazer?" }
+            }
+        }
+    }
+}
+
+#[component]
+fn FocusedCard(card: FocusCard, choose: EventHandler<String>) -> Element {
+    let mut show_price = use_signal(|| false);
+    let href = format!("/cartas/{}", urlencoding::encode(&card.id));
+    rsx! {
+        section { class: "impact-focus-card", aria_label: "Carta em foco",
+            Link { to: href.clone(), class: "impact-focus-link",
+                if let Some(image) = &card.image { img { src: "{image}", alt: "", loading: "lazy" } }
+                span { small { "Carta em foco · {card.set_name}" } strong { "{card.name}" } }
+                span { aria_hidden: "true", "↗" }
+            }
+            div { class: "dex-inline",
+                button { class: "dex-btn", aria_expanded: show_price(), onclick: move |_| show_price.toggle(), "Quanto custa?" }
+                button { class: "dex-btn", onclick: move |_| choose.call("Como avaliar esta carta?".into()), "Como avaliar?" }
+            }
+            if show_price() {
+                div { class: "impact-quoted-price", role: "status",
+                    if let Some(price) = &card.price {
+                        p { "Preço de referência: " strong { "{price}" } }
+                    } else {
+                        p { "Sem preço de referência no catálogo." }
+                    }
+                    div { class: "dex-inline",
+                        Link { to: href, class: "dex-link", "Ver ficha e histórico" }
+                        Link { to: format!("/buy?card={}", urlencoding::encode(&card.id)), class: "dex-link", "Ver estoque" }
+                    }
+                }
+            }
         }
     }
 }
@@ -302,9 +509,12 @@ fn EmptyState(authenticated: bool, choose: EventHandler<String>) -> Element {
 pub fn PokedexChat(
     chat: Option<ChatView>,
     authenticated: bool,
-    #[props(default)] conversation_id: Option<i64>,
+    conversation_id: Option<i64>,
+    updated: EventHandler<()>,
 ) -> Element {
-    let navigator = use_navigator();
+    let host = use_context::<ChatHost>();
+    let mut current_id = use_signal(|| conversation_id);
+    let mut thread = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let mut chat_state = use_signal(|| chat);
     let mut guest_messages = use_signal(Vec::<ChatMessageView>::new);
     let mut input = use_signal(String::new);
@@ -329,6 +539,7 @@ pub fn PokedexChat(
         if message.is_empty() || processing() {
             return;
         }
+        let card_id = host.focus.read().as_ref().map(|card| card.id.clone());
         last_message.set(message.clone());
         error.set(None);
         partial.set(String::new());
@@ -340,7 +551,7 @@ pub fn PokedexChat(
             spawn(async move {
                 let result = api::chat::<ChatResponse>(
                     false,
-                    json!({ "message": message, "conversation_id": conversation_id }),
+                    json!({ "message": message, "card_id": card_id, "conversation_id": current_id() }),
                     move |text| {
                         if generation() == current_generation {
                             partial.write().push_str(text);
@@ -353,13 +564,10 @@ pub fn PokedexChat(
                 }
                 match result {
                     Ok(response) => {
-                        if let Some(updated) = response.chat {
-                            if conversation_id.is_none() {
-                                navigator.replace(crate::Route::Home {
-                                    conversation: Some(updated.conversation_id),
-                                });
-                            }
-                            chat_state.set(Some(updated));
+                        if let Some(updated_chat) = response.chat {
+                            current_id.set(Some(updated_chat.conversation_id));
+                            chat_state.set(Some(updated_chat));
+                            updated.call(());
                         }
                         input.set(String::new());
                     }
@@ -392,7 +600,7 @@ pub fn PokedexChat(
             spawn(async move {
                 let result = api::chat::<GuestChatResponse>(
                     true,
-                    json!({ "message": message, "history": history }),
+                    json!({ "message": message, "card_id": card_id, "history": history }),
                     move |text| {
                         if generation() == current_generation {
                             partial.write().push_str(text);
@@ -428,6 +636,21 @@ pub fn PokedexChat(
         }
     };
 
+    let scroll_changed = (messages.len(), processing());
+    use_effect(use_reactive!(|(scroll_changed)| {
+        let _ = scroll_changed;
+        if let Some(node) = thread() {
+            spawn(async move {
+                let _ = node
+                    .scroll_to_with_options(ScrollToOptions {
+                        behavior: ScrollBehavior::Instant,
+                        vertical: ScrollLogicalPosition::End,
+                        horizontal: ScrollLogicalPosition::Nearest,
+                    })
+                    .await;
+            });
+        }
+    }));
     let submit = move |event: FormEvent| {
         event.prevent_default();
         send(input());
@@ -456,12 +679,17 @@ pub fn PokedexChat(
 
     rsx! {
         div { class: "dex-chat",
-            h1 { class: "sr-only", "Chat com Ziken" }
+            if has_messages || processing() || host.focus.read().is_some() {
+                h1 { class: "sr-only", "Chat com Ziken" }
+            }
 
             div { class: "dex-thread", role: "log", aria_live: "polite", aria_relevant: "additions", aria_label: "Mensagens da conversa", tabindex: "0",
                 div { class: "dex-thread-inner",
-                    if !has_messages {
-                        EmptyState { authenticated, choose }
+                    if !has_messages && !processing() && host.focus.read().is_none() {
+                        ChatWelcome {}
+                    }
+                    if let Some(card) = (host.focus)() {
+                        FocusedCard { key: "{card.id}", card, choose }
                     }
 
                     if has_messages {
@@ -498,28 +726,25 @@ pub fn PokedexChat(
                             }
                         }
                     }
+                    div { onmounted: move |event| thread.set(Some(event.data())) }
                 }
             }
 
             div { class: "dex-composer",
                 form { onsubmit: submit,
-                    label { r#for: "dex-chat-input", class: "dex-composer-label", "MENSAGEM" }
+                    label { r#for: "dex-chat-input", class: "sr-only", "Pergunte ao Ziken" }
                     div { class: if processing() { "dex-composer-box is-busy" } else { "dex-composer-box" },
-                        img { class: "os-icon", src: asset!("/assets/brand/rotom-phone.png"), alt: "" }
-                        if input().is_empty() {
-                            span { class: "dex-composer-placeholder", aria_hidden: "true", "Digite sua pergunta…" }
-                        }
                         Input {
                             id: "dex-chat-input".to_string(),
                             value: "{input}",
-                            placeholder: "Digite sua pergunta…".to_string(),
+                            placeholder: "Pergunte sobre cartas, times ou jogos…".to_string(),
                             maxlength: "2000".to_string(),
                             disabled: processing(),
                             autocomplete: "off".to_string(),
                             oninput: move |value| input.set(value),
                             onkeydown: send_from_key,
                         }
-                        span { class: "dex-composer-caret", aria_hidden: "true" }
+                        Link { to: "/grade", class: "dex-btn impact-upload", "+ Enviar foto" }
                         if processing() {
                             Button {
                                 kind: ButtonKind::Secondary,
@@ -537,15 +762,16 @@ pub fn PokedexChat(
                                 disabled: input().trim().is_empty(),
                                 aria_label: "Enviar mensagem".to_string(),
                                 onclick: send_from_button,
-                                span { class: "dex-button-face dex-button-a", "A" }
-                                span { "Enviar" }
+                                span { aria_hidden: "true", "↑" }
                             }
                         }
                     }
-                    if let Some(message) = error() {
-                        p { class: "dex-error", {message} }
-                    }
-                    p { class: "dex-composer-help", "ENTER ENVIA · RESPOSTAS PODEM CONTER ERROS." }
+                }
+                div { class: "impact-chat-shortcuts",
+                    Link { to: "/grade", class: "dex-btn", "Avaliar uma carta ↗" }
+                    Link { to: "/times/novo", class: "dex-btn", "Montar um time ↗" }
+                    Link { to: "/buy", class: "dex-btn", "Ver loja ↗" }
+                    button { class: "dex-btn", onclick: move |_| choose.call("Quais são as características do Blaziken?".into()), "Blaziken" }
                 }
             }
         }
@@ -586,8 +812,14 @@ fn AnswerCard(id: String) -> Element {
     let price = crate::format::format_money(card.price_usd, "USD")
         .or_else(|| crate::format::format_money(card.price_eur, "EUR"))
         .unwrap_or_default();
-    rsx! {Link{to:format!("/cartas/{id}"),
-        if let Some(image)=card.image {img{src:"{image}",alt:"{card.name}"}}
-        b{"{card.name}"} small{"{card.set_name}"} strong{"{price}"}
-    }}
+    let encoded = urlencoding::encode(&id);
+    rsx! {
+        div { class: "impact-card-answer",
+            Link { to: format!("/cartas/{encoded}"),
+                if let Some(image) = card.image { img { src: "{image}", alt: "", loading: "lazy" } }
+                b { "{card.name}" } small { "{card.set_name}" } strong { "{price}" }
+            }
+            Link { to: format!("/buy?card={encoded}"), class: "dex-btn", "Ver estoque" }
+        }
+    }
 }

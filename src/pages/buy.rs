@@ -6,14 +6,27 @@ fn price(cents: i64) -> String {
     format!("R$ {},{:02}", cents / 100, cents % 100)
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum StoreView {
+    Cards,
+    Games,
+    GameDetail,
+}
+
 #[component]
-pub fn Buy() -> Element {
+pub fn Buy(#[props(default)] card: Option<String>) -> Element {
     let mut store = use_resource(|| api::get::<Store>("/api/buy"));
     let mut basket = use_signal(Vec::<i64>::new);
     let mut error = use_signal(String::new);
     let mut busy = use_signal(|| false);
     let mut pending = use_signal(|| (0i64, String::new()));
-    let mut tab = use_signal(|| "collection");
+    let mut tab = use_signal(|| if card.is_some() { "card" } else { "collection" });
+    let mut view = use_signal(|| StoreView::Cards);
+    use_effect(use_reactive!(|(card)| {
+        view.set(StoreView::Cards);
+        tab.set(if card.is_some() { "card" } else { "collection" });
+        basket.set(Vec::new());
+    }));
     let mut submit = move |body: Value| {
         if busy() {
             return;
@@ -32,8 +45,38 @@ pub fn Buy() -> Element {
     };
     let snapshot = store.read().clone();
     rsx! {
-        document::Title{"Buy · Ziken"}
-        PokedexPage{title:"Buy".to_string(),kicker:"CARTAS FÍSICAS".to_string(),
+        document::Title{"Loja · Ziken"}
+        PokedexPage{title:"Loja".to_string(),kicker:"Cartas e jogos".to_string(),
+            div { class: "zk-switch", role: "group", aria_label: "Seções da loja",
+                button { aria_pressed: view() == StoreView::Cards,
+                    onclick: move |_| view.set(StoreView::Cards), "Cartas" }
+                button { aria_pressed: view() != StoreView::Cards,
+                    onclick: move |_| view.set(StoreView::Games), "Jogos" }
+            }
+            if view() != StoreView::Cards {
+                section { class: "zk-game-layout", aria_label: "Jogos físicos",
+                    div { class: "zk-game-media",
+                        span { "Imagem indisponível" }
+                    }
+                    article { class: "zk-board",
+                        small { "JOGOS FÍSICOS" }
+                        h2 { if view() == StoreView::GameDetail { "Detalhe do jogo" } else { "Jogos indisponíveis" } }
+                        if view() == StoreView::GameDetail {
+                            dl { class: "zk-game-specs",
+                                div { dt { "Plataforma" } dd { "Sem informação" } }
+                                div { dt { "Formato" } dd { "Sem informação" } }
+                                div { dt { "Condição" } dd { "Sem informação" } }
+                                div { dt { "Disponibilidade" } dd { "Indisponível" } }
+                            }
+                            p { "A reserva de jogos está indisponível." }
+                            button { class: "dex-btn", onclick: move |_| view.set(StoreView::Games), "Voltar aos jogos" }
+                        } else {
+                            p { "Nenhum jogo está disponível para reserva." }
+                            button { class: "dex-btn", onclick: move |_| view.set(StoreView::GameDetail), "Ver detalhes" }
+                        }
+                    }
+                }
+            } else {
             if !error().is_empty(){p{role:"alert","{error()}"}}
             match snapshot{
                 None=>rsx!{"Carregando loja…"},
@@ -42,8 +85,15 @@ pub fn Buy() -> Element {
                     let selected=basket();
                     let total:i64=data.stock.iter().filter(|l|selected.contains(&l.id)).map(|l|i64::from(l.cents)).sum();
                     let reserved=data.orders.iter().any(|o|o.mine&&o.status=="reserved");
+                    let in_section = |lot: &crate::types::BuyLot| match card.as_ref().filter(|_| tab() == "card") {
+                        Some(id) => lot.contents.contains(id),
+                        None => lot.kind == tab(),
+                    };
                     rsx!{
                         p{class:"dex-section-sub","Reserve aqui. O vendedor combina o pagamento e o envio pelo e-mail da conta."}
+                        if let Some(id) = &card {
+                            p { Link { to: format!("/cartas/{}", urlencoding::encode(id)), class: "dex-link", "Voltar à carta" } }
+                        }
                         if data.admin{
                             AddLot {busy:busy(),onsave:submit}
                         }
@@ -77,16 +127,19 @@ pub fn Buy() -> Element {
                             }
                         }
                         div{class:"zk-switch",
+                            if card.is_some() {
+                                button { aria_pressed: tab()=="card", onclick: move |_| { tab.set("card"); basket.set(vec![]); }, "Com esta carta" }
+                            }
                             for (key,label) in [("collection","Coleções"),("custom","Monte o pacote"),("pack","Abrir pacotes")]{
                                 button{aria_pressed:tab()==key,onclick:move |_|{tab.set(key);basket.set(vec![]);},"{label}"}
                             }
                         }
                         if tab()=="pack"{p{"Conteúdo físico definido antes da reserva. Revele as cartas uma a uma."}}
-                        if !data.stock.iter().any(|l|l.kind==tab()){
+                        if !data.stock.iter().any(in_section){
                             div{class:"zk-board",h2{"Sem estoque nesta seção"}p{"As unidades disponíveis aparecerão aqui."}}
                         }
                         div{class:"zk-products",
-                            for lot in data.stock.into_iter().filter(|l|l.kind==tab()){
+                            for lot in data.stock.into_iter().filter(in_section){
                                 article{key:"{lot.id}",class:"zk-product",
                                     if let Some(url)=&lot.image{img{src:"{url}",alt:"{lot.title}",loading:"lazy"}}
                                     else{div{class:"zk-pack","ZKN" small{"{lot.quantity} CARTAS"}}}
@@ -123,6 +176,7 @@ pub fn Buy() -> Element {
                         }
                     }
                 }
+            }
             }
         }
     }
