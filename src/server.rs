@@ -636,11 +636,34 @@ fn parse_guest_history(value: Option<&Value>) -> AppResult<Vec<(String, String)>
     Ok(history)
 }
 
+async fn chat_card_context(pool: &PgPool, body: &Value) -> AppResult<Option<String>> {
+    let Some(value) = body.get("card_id").filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    let unavailable = || AppError::new(422, "A carta em foco não está disponível no catálogo.");
+    let id = value
+        .as_str()
+        .filter(|id| {
+            !id.is_empty()
+                && id.len() <= 100
+                && id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_'))
+        })
+        .ok_or_else(unavailable)?;
+    let card = crate::sqlx::query_scalar::<_, String>("SELECT id FROM cards WHERE id = $1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await?;
+    card.map(Some).ok_or_else(unavailable)
+}
+
 async fn handle_chat_post(pool: &PgPool, request: &RpcRequest, user: AccountRow) -> AppResult<RpcResponse> {
     rate_guard(&format!("chat:{}", user.id), 10, 60)?;
     let message = parse_chat_message(request)?;
     let conversation_id = request.body.get("conversation_id").and_then(Value::as_i64);
-    let id = ai_chat::send(pool, user.id, &message, conversation_id)
+    let card = chat_card_context(pool, &request.body).await?;
+    let id = ai_chat::send(pool, user.id, &message, conversation_id, card.as_deref())
         .await
         .map_err(|error| {
             tracing::warn!(error = %error.message, "chat provider failed");
@@ -657,13 +680,16 @@ async fn handle_chat_guest(pool: &PgPool, request: &RpcRequest, client_key: &str
     rate_guard(&format!("chat-guest:{client_key}"), 8, 60)?;
     let message = parse_chat_message(request)?;
     let history = parse_guest_history(request.body.get("history"))?;
-    let reply = ai_chat::guest_reply(pool, &message, &history).await.map_err(|error| {
-        tracing::warn!(error = %error.message, "guest chat provider failed");
-        AppError::new(
-            502,
-            "Não foi possível obter resposta do assistente agora. Tente novamente.",
-        )
-    })?;
+    let card = chat_card_context(pool, &request.body).await?;
+    let reply = ai_chat::guest_reply(pool, &message, &history, card.as_deref())
+        .await
+        .map_err(|error| {
+            tracing::warn!(error = %error.message, "guest chat provider failed");
+            AppError::new(
+                502,
+                "Não foi possível obter resposta do assistente agora. Tente novamente.",
+            )
+        })?;
     Ok(ok(json!(GuestChatResponse { reply })))
 }
 
@@ -1581,6 +1607,27 @@ async fn dispatch_inner(pool: &PgPool, request: RpcRequest, client_key: &str) ->
     match (method.as_str(), path.as_str()) {
         ("GET", "/api/session") => handle_session(pool, &request).await,
         ("GET", "/api/home") => handle_home(pool, &request).await,
+        ("GET", "/api/galeria") => Ok(ok(json_body(cards::gallery(pool).await?))),
+        ("GET", "/api/conversas") => {
+            let user = current_user(pool, &request).await?;
+            let id = params.get("conversation").and_then(|value| value.parse::<i64>().ok());
+            let (chat, conversations) = match (user.as_ref(), id) {
+                (Some(user), Some(id)) => {
+                    let chat = ai_chat::load_for(pool, user.id, Some(id))
+                        .await?
+                        .ok_or_else(|| AppError::new(404, "Conversa não encontrada."))?;
+                    (Some(chat), Vec::new())
+                }
+                (Some(user), None) => (None, ai_chat::conversations(pool, user.id).await?),
+                (None, _) => (None, Vec::new()),
+            };
+            Ok(ok(json_body(HomeData {
+                chat,
+                conversations,
+                authenticated: user.is_some(),
+                ..Default::default()
+            })))
+        }
         ("POST", "/api/register") => handle_register(pool, &request).await,
         ("POST", "/api/login") => handle_login(pool, &request).await,
         ("POST", "/api/logout") => handle_logout(pool, &request).await,
@@ -2239,6 +2286,33 @@ mod tests {
             .expect("guest home");
         assert!(guest.body["chat"].is_null());
         assert_eq!(guest.body["conversations"], json!([]));
+        let path = format!("/api/conversas?conversation={conversation}");
+        let resumed = test_dispatch(&pool, rpc_request("GET", &path, Value::Null, Some(&token)))
+            .await
+            .expect("resume through the chat workspace");
+        assert_eq!(resumed.body["chat"]["conversationId"], conversation);
+        assert_eq!(resumed.body["conversations"], json!([]));
+        let guest = test_dispatch(&pool, rpc_request("GET", &path, Value::Null, None))
+            .await
+            .expect("guest cannot see chat history");
+        assert!(guest.body["chat"].is_null());
+        let unavailable = format!("/api/conversas?conversation={}", i64::MAX);
+        let missing = test_dispatch(&pool, rpc_request("GET", &unavailable, Value::Null, Some(&token)))
+            .await
+            .expect_err("unavailable conversation is reported as missing");
+        assert_eq!(missing.status, 404);
+        let invalid_card = test_dispatch(
+            &pool,
+            rpc_request(
+                "POST",
+                "/api/chat",
+                json!({"message":"Quanto custa?", "card_id":"../perfil"}),
+                Some(&token),
+            ),
+        )
+        .await
+        .expect_err("invalid card context is rejected before using the provider");
+        assert_eq!(invalid_card.status, 422);
         let collections = test_dispatch(&pool, rpc_request("GET", "/api/cartas/colecoes", Value::Null, None))
             .await
             .expect("collections");

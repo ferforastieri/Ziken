@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::api;
+use crate::components::chat::{ChatHost, FocusCard};
 use crate::components::icons::CardsIcon;
 use crate::components::tiles::variant_label;
 use crate::components::{
@@ -207,6 +208,7 @@ pub fn CardsIndex(
 
 #[component]
 pub fn CardsShow(card: String) -> Element {
+    let mut host = use_context::<ChatHost>();
     let mut enlarged = use_signal(|| false);
     let key = card.clone();
     let resource = use_resource(use_reactive!(|(key)| async move {
@@ -230,6 +232,13 @@ pub fn CardsShow(card: String) -> Element {
         },
         Some(Ok(data)) => {
             let card = data.card;
+            let focus = FocusCard {
+                id: card.id.clone(),
+                name: card.name.clone(),
+                image: card.image.clone(),
+                set_name: card.set_name.clone(),
+                price: format_money(card.price_usd, "USD").or_else(|| format_money(card.price_eur, "EUR")),
+            };
             let has_prices = card.variants.iter().any(|variant| !variant.prices.is_empty());
             let has_history = !card.usd_history.is_empty() || !card.eur_history.is_empty();
             let release_date = card.set_release_date.as_deref().and_then(format_date);
@@ -252,6 +261,10 @@ pub fn CardsShow(card: String) -> Element {
                     title: "FICHA DE CARTA".to_string(),
                     kicker: "ÁLBUM DE CARTAS · PREÇOS DE REFERÊNCIA".to_string(),
                     meta: Some(meta),
+                    div { class: "dex-inline",
+                        Link { to: "/galeria", class: "dex-btn", "Ver galeria" }
+                        button { class: "dex-btn", onclick: move |_| host.open(Some(focus.clone())), "Perguntar ao Ziken" }
+                    }
                     PokedexBack { href: "/cartas".to_string(), "Voltar ao catálogo" }
 
                     div { class: "dex-card-hero",

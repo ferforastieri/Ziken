@@ -1,6 +1,6 @@
 # Ziken TVCG
 
-![Ziken TVCG](assets/brand/ziken-tvcg.svg)
+![Ziken TVCG](assets/brand/ziken-impacto-light.svg)
 
 O portal e o assistente usam o nome **Ziken**. Consulte a [identidade visual](DESIGN.md) para os arquivos da marca e as regras de layout. O pacote Cargo se chama `ziken`. Identificadores de instalação, banco, domínio e serviços existentes permanecem compatíveis com a implantação anterior.
 
@@ -24,12 +24,13 @@ O projeto é uma única crate Dioxus 0.8 (alpha) em Rust, sem Laravel, React, In
 - Times privados com até seis Pokémon, validação de EVs/IVs, cláusula de espécie/item, banlist por formato, link público somente leitura, análise de fraquezas/cobertura/tiers de velocidade e calculadora de dano determinística.
 - Notícias por fontes RSS/Atom com deduplicação, sanitização, manchetes automáticas de duas fontes e fila de revisão para as demais.
 - Sincronizações com PokéAPI, TCGdex (TCG e Pocket) e Smogon, além de `rag:index` e `news:source:add`.
-- Chat autenticado com histórico por conta, limite de mensagens, ferramentas tipadas e RAG com citações e aviso de dados não confiáveis.
+- Conversa em `/conversa` e no painel lateral. A conta dá acesso ao histórico privado, inclusive por links existentes `/?conversation=id`. O assistente usa ferramentas e RAG com citações. A galeria leva a carta selecionada para a conversa.
 - Aplicativo Android nativo gerado no workflow `.github/workflows/android.yml` (APK como artefato).
 - **Grade** em `/grade`. Uma foto de frente identifica a carta no catálogo local e mostra nota provisória e preço de referência quando disponíveis. A avaliação completa reutiliza a frente e pede verso e quatro lados. Um print de resumo inicia o fluxo de videogame, que aceita até quatro imagens.
 - **Pokédex e cartas** com ficha de Pokémon GO, busca de golpes, arte shiny, cartas relacionadas, capas alternativas e ampliação.
 - **Competitivo** com montador por posição, times, análise, estatísticas e arena de dois jogadores em `/batalha`.
-- **Buy** em `/buy` para reservar produtos físicos e acompanhar pedidos. Pagamento e envio são combinados com o vendedor.
+- **Loja** em `/buy` para reservar cartas TCG físicas e acompanhar pedidos. Pagamento e envio são combinados com o vendedor. O inventário atual registra exclusivamente cartas. A vitrine e reserva de jogos dependem de um modelo comercial próprio.
+- **Galeria**, **Painel**, **Treinador** e **Busca** em `/galeria`, `/painel`, `/treinador` e `/buscar`. O Início destaca o Grade.
 - **Chat** com transmissão incremental das respostas e links visuais para fichas e cartas locais.
 
 ### Operação do Grade e do catálogo
@@ -44,7 +45,7 @@ O worker `schedule:work` atualiza a cada hora os feeds de PokéBlast News e Pok�
 
 Na arena, cada jogador escolhe um time próprio salvo. O primeiro compartilha o código da sala com o segundo. As escolhas são privadas até o fechamento do turno. A arena resolve trocas, defesa e dano simultâneo com o calculador do Ziken, em até 60 turnos. Não simula todos os efeitos e formatos dos jogos. O código também permite retomar a partida. Após um minuto de espera, toque em Atualizar para continuar acompanhando. A sala expira em 24 horas sem jogadas.
 
-Em Buy, o administrador cadastra uma unidade física por vez com título, preço em centavos de real e códigos TCG existentes em ordem de abertura. Para montar pacotes personalizados, cadastre cartas avulsas. Os pacotes interativos já devem estar separados fisicamente. Use apenas títulos que identifiquem a oferta sem revelar surpresas. Cada cliente pode manter uma reserva em aberto e selecionar até 30 cartas avulsas por pedido. Não há sorteio, entrega automática, cobrança ou autorização de cartão.
+Na Loja, o administrador cadastra uma unidade física por vez com título, preço em centavos de real e códigos TCG existentes em ordem de abertura. Para montar pacotes personalizados, cadastre cartas avulsas. Os pacotes interativos já devem estar separados fisicamente. Use apenas títulos que identifiquem a oferta sem revelar surpresas. Cada cliente pode manter uma reserva em aberto e selecionar até 30 cartas avulsas por pedido. Não há sorteio, entrega automática, cobrança ou autorização de cartão.
 
 O vendedor consulta o e-mail da conta nos pedidos reservados e combina pagamento, frete e endereço fora da loja. Depois do envio físico marca o pedido como enviado. Somente o administrador cancela reservas. Produtos fechados voltam ao estoque. Pacotes revelados exigem conferência física e novo cadastro. A exclusão da conta desvincula o pedido, sem liberar o estoque automaticamente. Antes de reverter o código, confira as reservas pendentes para não perder o acompanhamento. Preserve as tabelas.
 

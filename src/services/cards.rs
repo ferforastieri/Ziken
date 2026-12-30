@@ -388,11 +388,24 @@ pub async fn detail(pool: &PgPool, id: &str) -> AppResult<Option<CardDetail>> {
 }
 
 pub async fn featured(pool: &PgPool) -> AppResult<Vec<Card>> {
+    curated(pool, &FEATURED_CARDS).await
+}
+
+pub async fn gallery(pool: &PgPool) -> AppResult<Vec<Card>> {
+    let cards = curated(pool, &["swsh6-201", "swsh6-179", "swsh6-45", "swsh6-200", "swsh6-20"]).await?;
+    if cards.is_empty() {
+        featured(pool).await
+    } else {
+        Ok(cards)
+    }
+}
+
+async fn curated(pool: &PgPool, ids: &[&str]) -> AppResult<Vec<Card>> {
     let rows = crate::sqlx::query(
         "SELECT id, set_id, set_name, set_release_date, local_id, number, name, image, rarity, category, hp, types
          FROM cards WHERE id = ANY($1)",
     )
-    .bind(&FEATURED_CARDS[..])
+    .bind(ids)
     .fetch_all(pool)
     .await?;
     if rows.is_empty() {
@@ -400,7 +413,7 @@ pub async fn featured(pool: &PgPool) -> AppResult<Vec<Card>> {
     }
     let mut cards = cards_from(pool, rows.iter().map(card_row).collect()).await?;
     let mut by_id: HashMap<String, Card> = cards.drain(..).map(|card| (card.id.clone(), card)).collect();
-    Ok(FEATURED_CARDS.iter().filter_map(|id| by_id.remove(*id)).collect())
+    Ok(ids.iter().filter_map(|id| by_id.remove(*id)).collect())
 }
 
 pub async fn sets(pool: &PgPool, domain: Domain) -> AppResult<Vec<CardSetSummary>> {

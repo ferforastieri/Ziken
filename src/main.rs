@@ -40,6 +40,16 @@ pub enum Route {
     #[layout(components::AppLayout)]
     #[route("/?:conversation")]
     Home { conversation: Option<i64> },
+    #[route("/conversa")]
+    Conversation {},
+    #[route("/galeria")]
+    Gallery {},
+    #[route("/painel")]
+    Dashboard {},
+    #[route("/treinador")]
+    Trainer {},
+    #[route("/buscar?:q")]
+    SearchIndex { q: Option<String> },
     #[redirect("/avaliacao", || Route::GradingPage {})]
     #[route("/grade")]
     GradingPage {},
@@ -75,14 +85,14 @@ pub enum Route {
     Register {},
     #[route("/perfil")]
     Profile {},
-    #[route("/buy")]
-    Buy {},
+    #[route("/buy?:card")]
+    Buy { card: Option<String> },
     #[route("/batalha")]
     Arena {},
     #[route("/times")]
     TeamsIndex {},
-    #[route("/times/novo")]
-    TeamNew {},
+    #[route("/times/novo?:pokemon")]
+    TeamNew { pokemon: Option<String> },
     #[route("/times/:team/editar")]
     TeamEdit { team: i64 },
     #[route("/times/:team/analise")]
