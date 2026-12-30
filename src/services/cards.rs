@@ -440,7 +440,7 @@ async fn curated(pool: &PgPool, ids: &[&str]) -> AppResult<Vec<Card>> {
     Ok(ids.iter().filter_map(|id| by_id.remove(*id)).collect())
 }
 
-pub async fn sets(pool: &PgPool, domain: Domain, species_ids: Option<&[String]>) -> AppResult<Vec<CardSetSummary>> {
+pub async fn sets(pool: &PgPool, domain: Domain, dex_id: Option<i32>) -> AppResult<Vec<CardSetSummary>> {
     let rows = crate::sqlx::query(
         "SELECT s.id, s.domain, s.name, s.release_date, s.logo,
                 count(c.id) AS card_count,
@@ -448,14 +448,14 @@ pub async fn sets(pool: &PgPool, domain: Domain, species_ids: Option<&[String]>)
                 COALESCE(s.card_count_total, s.card_count_official, count(c.id)) AS total
          FROM card_sets s
          LEFT JOIN cards c ON c.set_id = s.id AND c.domain = s.domain
-              AND ($2::text[] IS NULL OR (c.id = ANY($2) AND c.category = 'Pokemon'))
+              AND ($2::integer IS NULL OR (c.dex_ids @> ARRAY[$2] AND c.category = 'Pokemon'))
          WHERE s.domain = $1
          GROUP BY s.id, s.domain, s.name, s.release_date, s.logo, s.card_count_total, s.card_count_official
-         HAVING $2::text[] IS NULL OR count(c.id) > 0
+         HAVING $2::integer IS NULL OR count(c.id) > 0
          ORDER BY s.release_date DESC NULLS LAST, s.name, s.id",
     )
     .bind(domain.as_str())
-    .bind(species_ids)
+    .bind(dex_id)
     .fetch_all(pool)
     .await?;
     Ok(rows
@@ -488,7 +488,7 @@ pub async fn set_listing(
     set_id: &str,
     page: u32,
     per_page: u32,
-    species_ids: Option<&[String]>,
+    dex_id: Option<i32>,
 ) -> AppResult<CardListing> {
     let page = page.max(1);
     let per_page = per_page.max(1);
@@ -502,23 +502,23 @@ pub async fn set_listing(
     };
     let total: i64 = crate::sqlx::query_scalar(
         "SELECT count(*) FROM cards WHERE set_id = $1 AND domain = $2
-         AND ($3::text[] IS NULL OR (id = ANY($3) AND category = 'Pokemon'))",
+         AND ($3::integer IS NULL OR (dex_ids @> ARRAY[$3] AND category = 'Pokemon'))",
     )
     .bind(set_id)
     .bind(domain.as_str())
-    .bind(species_ids)
+    .bind(dex_id)
     .fetch_one(pool)
     .await?;
     let rows = crate::sqlx::query(
         "SELECT id, set_id, set_name, set_release_date, local_id, number, name, image, rarity, category, hp, types
          FROM cards WHERE set_id = $1 AND domain = $2
-         AND ($3::text[] IS NULL OR (id = ANY($3) AND category = 'Pokemon'))
+         AND ($3::integer IS NULL OR (dex_ids @> ARRAY[$3] AND category = 'Pokemon'))
          ORDER BY number, local_id, id
          LIMIT $4 OFFSET $5",
     )
     .bind(set_id)
     .bind(domain.as_str())
-    .bind(species_ids)
+    .bind(dex_id)
     .bind(i64::from(per_page))
     .bind(i64::from(page - 1) * i64::from(per_page))
     .fetch_all(pool)

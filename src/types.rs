@@ -181,8 +181,6 @@ pub struct CardSetsData {
     pub domain: String,
     #[serde(default)]
     pub pokemon: Option<PokemonDetail>,
-    #[serde(default)]
-    pub species_cards_unavailable: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

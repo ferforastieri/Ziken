@@ -792,11 +792,10 @@ async fn handle_cards_index(pool: &PgPool, params: &BTreeMap<String, String>) ->
     let listing = if set.trim().is_empty() {
         cards::listing(pool, domain, &query, page, 60).await?
     } else {
-        let species_ids = match cards_filter_pokemon(pool, params).await? {
-            Some(pokemon) => Some(crate::services::tcgdex::species_card_ids(pokemon.id).await?),
-            None => None,
-        };
-        cards::set_listing(pool, domain, set.trim(), page, 60, species_ids.as_deref()).await?
+        let dex_id = cards_filter_pokemon(pool, params)
+            .await?
+            .map(|pokemon| pokemon.id as i32);
+        cards::set_listing(pool, domain, set.trim(), page, 60, dex_id).await?
     };
     Ok(ok(json_body(CardsIndexData {
         listing,
@@ -808,22 +807,11 @@ async fn handle_cards_sets(pool: &PgPool, params: &BTreeMap<String, String>) -> 
     rate_guard("search", 60, 60)?;
     let domain = cards::Domain::from_param(params.get("domain").map(String::as_str).unwrap_or("tcg"));
     let pokemon = cards_filter_pokemon(pool, params).await?;
-    let species_ids = match &pokemon {
-        Some(pokemon) => crate::services::tcgdex::species_card_ids(pokemon.id).await.map(Some),
-        None => Ok(None),
-    };
-    let (sets, species_cards_unavailable) = match species_ids {
-        Ok(ids) => (cards::sets(pool, domain, ids.as_deref()).await?, false),
-        Err(error) => {
-            tracing::warn!(error = %error.message, "TCGdex species cards unavailable");
-            (Vec::new(), true)
-        }
-    };
+    let sets = cards::sets(pool, domain, pokemon.as_ref().map(|pokemon| pokemon.id as i32)).await?;
     Ok(ok(json_body(CardSetsData {
         sets,
         domain: domain.as_str().to_string(),
         pokemon,
-        species_cards_unavailable,
     })))
 }
 
@@ -2345,15 +2333,15 @@ mod tests {
         }
         crate::sqlx::query(
             "INSERT INTO cards (id, set_id, set_name, domain, number, name, category, types,
-                                source, source_updated_at, content_hash)
+                                source, source_updated_at, content_hash, dex_ids)
              SELECT $1 || '-' || n, $1, $1, 'tcg', n,
                      CASE WHEN n = 1 THEN 'Pikachu' ELSE 'Pikachu ex' END,
-                     'Pokemon', '[]'::jsonb, 'test', now(), 'dex'
+                     'Pokemon', '[]'::jsonb, 'test', now(), 'dex', ARRAY[9978, 9979]
              FROM generate_series(1, 61) AS n
              UNION ALL VALUES
-                ($2 || '-1', $2, $2, 'pocket', 1, 'Pikachu V', 'Pokemon', '[]'::jsonb, 'test', now(), 'dex'),
-                ($3 || '-1', $3, $3, 'tcg', 9978, 'Pikachu Fan Club', 'Trainer', '[]'::jsonb, 'test', now(), 'dex'),
-                ($3 || '-2', $3, $3, 'tcg', 2, 'Pikachu', 'Pokemon', '[]'::jsonb, 'test', now(), 'dex')",
+                ($2 || '-1', $2, $2, 'pocket', 1, 'Pikachu V', 'Pokemon', '[]'::jsonb, 'test', now(), 'dex', ARRAY[9978]),
+                ($3 || '-1', $3, $3, 'tcg', 9978, 'Pikachu Fan Club', 'Trainer', '[]'::jsonb, 'test', now(), 'dex', ARRAY[9978]),
+                ($3 || '-2', $3, $3, 'tcg', 2, 'Pikachu', 'Pokemon', '[]'::jsonb, 'test', now(), 'dex', NULL)",
         )
         .bind(tcg)
         .bind(pocket)
@@ -2361,12 +2349,6 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let ids_at_source = (1..=61)
-            .map(|n| format!("{tcg}-{n}"))
-            .chain([format!("{pocket}-1"), format!("{excluded}-1"), "not-local".to_owned()])
-            .collect();
-        crate::services::tcgdex::seed_species_card_ids(number, ids_at_source);
-
         let get = |path: &str| rpc_request("GET", path, Value::Null, None);
         let tcg_sets = test_dispatch(&pool, get(&format!("/api/cartas/colecoes?dex=0{number}")))
             .await

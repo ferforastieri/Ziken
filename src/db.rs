@@ -47,7 +47,25 @@ CREATE INDEX IF NOT EXISTS grading_reports_user_id_created_at_index ON public.gr
 "#;
 
 const CATALOG_SCHEMA: &str = r#"
-ALTER TABLE public.card_sets ADD COLUMN IF NOT EXISTS abbreviation character varying(32);
+-- Skip table locks when the catalog has already been migrated.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'public.cards'::regclass AND attname = 'dex_ids' AND NOT attisdropped
+    ) THEN
+        ALTER TABLE public.cards ADD COLUMN dex_ids integer[];
+    END IF;
+    IF to_regclass('public.cards_dex_ids_idx') IS NULL THEN
+        CREATE INDEX cards_dex_ids_idx ON public.cards USING gin (dex_ids);
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'public.card_sets'::regclass AND attname = 'abbreviation' AND NOT attisdropped
+    ) THEN
+        ALTER TABLE public.card_sets ADD COLUMN abbreviation character varying(32);
+    END IF;
+END $$;
 "#;
 
 pub async fn ensure_schema(pool: &PgPool) -> anyhow::Result<()> {

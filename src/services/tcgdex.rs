@@ -1,11 +1,8 @@
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, Instant};
+use std::collections::HashSet;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use tokio::sync::OnceCell;
 
 use crate::error::AppResult;
 use crate::services::http::{self, HttpFailure};
@@ -74,6 +71,7 @@ pub struct CardDetail {
     pub category: Option<String>,
     pub hp: Option<u32>,
     pub types: Vec<String>,
+    pub dex_ids: Vec<i32>,
     pub variants: Vec<VariantDetail>,
 }
 
@@ -94,54 +92,6 @@ pub struct PriceQuote {
     pub currency: &'static str,
     pub amount: f64,
     pub updated: Option<String>,
-}
-
-// Cache the source's complete membership for a species across domains and pages.
-const SPECIES_CACHE_TTL: Duration = Duration::from_secs(60 * 60);
-type CachedCardIds = Arc<OnceCell<Arc<[String]>>>;
-static SPECIES_CARD_IDS: LazyLock<Mutex<HashMap<u32, (Instant, CachedCardIds)>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-#[derive(Deserialize)]
-struct SpeciesCards {
-    cards: Vec<SpeciesCard>,
-}
-
-#[derive(Deserialize)]
-struct SpeciesCard {
-    id: String,
-}
-
-pub async fn species_card_ids(number: u32) -> AppResult<Arc<[String]>> {
-    let cell = {
-        let now = Instant::now();
-        let mut cache = SPECIES_CARD_IDS.lock().expect("species card cache");
-        cache.retain(|_, (expires, _)| *expires > now);
-        cache
-            .entry(number)
-            .or_insert_with(|| (now + SPECIES_CACHE_TTL, Arc::new(OnceCell::new())))
-            .1
-            .clone()
-    };
-    let ids = cell
-        .get_or_try_init(|| async {
-            let response = tokio::time::timeout(
-                Duration::from_secs(8),
-                request::<SpeciesCards>(&format!("/dex-ids/{number}")),
-            )
-            .await
-            .map_err(|_| HttpFailure::Network)??;
-            Ok::<_, HttpFailure>(response.cards.into_iter().map(|card| card.id).collect())
-        })
-        .await?;
-    Ok(Arc::clone(ids))
-}
-
-#[cfg(test)]
-pub(crate) fn seed_species_card_ids(number: u32, ids: Vec<String>) {
-    let expires = Instant::now() + SPECIES_CACHE_TTL;
-    let cell = Arc::new(OnceCell::new_with(Some(ids.into())));
-    SPECIES_CARD_IDS.lock().unwrap().insert(number, (expires, cell));
 }
 
 pub async fn sets(domain: Domain) -> AppResult<Vec<SetSummary>> {
@@ -211,6 +161,7 @@ pub async fn card_detail(id: &str) -> AppResult<Option<CardDetail>> {
         category: raw.category,
         hp: raw.hp,
         types: raw.types.unwrap_or_default(),
+        dex_ids: raw.dex_ids,
         variants,
     }))
 }
@@ -473,6 +424,8 @@ struct RawCard {
     set: Option<RawCardSet>,
     #[serde(rename = "localId")]
     local_id: Option<String>,
+    #[serde(default, rename = "dexId", deserialize_with = "deserialize_dex_ids")]
+    dex_ids: Vec<i32>,
     pricing: Option<Value>,
     variants: Option<RawVariants>,
     #[serde(rename = "variants_detailed")]
@@ -530,5 +483,31 @@ mod tests {
         }))
         .expect("pocket set");
         assert_eq!(set_abbreviation(pocket.abbreviation), None);
+    }
+}
+
+fn deserialize_dex_ids<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<i32>, D::Error> {
+    let mut ids = Option::<Vec<i32>>::deserialize(deserializer)?.unwrap_or_default();
+    ids.retain(|id| *id > 0);
+    ids.sort_unstable();
+    ids.dedup();
+    Ok(ids)
+}
+
+#[cfg(test)]
+mod dex_tests {
+    use super::RawCard;
+
+    #[test]
+    fn reads_national_ids_from_tcgdex_card_details() {
+        for (raw, expected) in [
+            (r#"{"id":"test","name":"Card","dexId":[25,6,25,0,-1]}"#, &[6, 25][..]),
+            (r#"{"id":"test","name":"Card","dexId":[]}"#, &[][..]),
+            (r#"{"id":"test","name":"Card","dexId":null}"#, &[][..]),
+            (r#"{"id":"test","name":"Card","localId":"25"}"#, &[][..]),
+        ] {
+            let card: RawCard = serde_json::from_str(raw).unwrap();
+            assert_eq!(card.dex_ids, expected);
+        }
     }
 }

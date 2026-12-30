@@ -57,7 +57,7 @@ pub fn CardsIndex(
     let dex_key = dex.clone();
     let domain_key = selected_domain.to_string();
     let set_key = selected_set.clone();
-    let mut resource = use_resource(use_reactive!(
+    let resource = use_resource(use_reactive!(
         |(set_key, domain_key, page_number, dex_key)| async move {
             if set_key.trim().is_empty() {
                 let path = format!(
@@ -136,12 +136,7 @@ pub fn CardsIndex(
                             class: "dex-link", "Explorar Pokédex"
                         }
                     }
-                    if sets_data.species_cards_unavailable {
-                        div { class: "dex-empty-box", role: "status",
-                            p { "Não foi possível consultar as cartas desse Pokémon no TCGdex." }
-                            button { class: "dex-btn", onclick: move |_| resource.restart(), "Tentar novamente" }
-                        }
-                    } else if sets.is_empty() {
+                    if sets.is_empty() {
                         div { class: "dex-empty-box", role: "status",
                             if !dex.is_empty() && query.is_empty() {
                                 p { "Nenhuma coleção deste domínio tem cartas catalogadas para esse Pokémon." }
@@ -250,22 +245,26 @@ pub fn CardsIndex(
 #[component]
 fn DexFilter(dex: String, domain: &'static str) -> Element {
     let nav = use_navigator();
-    let mut value = use_signal(|| dex.clone());
+    let mut draft = use_signal(|| None::<(String, String)>);
+    let value = draft()
+        .filter(|(applied, _)| applied == &dex)
+        .map_or_else(|| dex.clone(), |(_, text)| text);
+    let submission = value.clone();
     let applied = dex.clone();
-    use_effect(use_reactive!(|(applied)| value.set(applied)));
 
     rsx! {
         form { class: "os-dex-filter",
             onsubmit: move |event| {
                 event.prevent_default();
-                nav.push(cards_href("", domain, 1, value().trim()));
+                draft.set(None);
+                nav.push(cards_href("", domain, 1, submission.trim()));
             },
             label { r#for: "cards-dex", "Número nacional da Pokédex" }
             div { class: "dex-inline",
-                Input { id: "cards-dex".to_owned(), input_mode: "numeric".to_owned(), value: value(), placeholder: "Ex.: 025", maxlength: "8", oninput: move |text| value.set(text) }
+                Input { id: "cards-dex".to_owned(), input_mode: "numeric".to_owned(), value, placeholder: "Ex.: 025", maxlength: "8", oninput: move |text| draft.set(Some((applied.clone(), text))) }
                 button { r#type: "submit", class: "dex-btn dex-btn-a", "Filtrar" }
                 if !dex.is_empty() {
-                    Link { to: cards_href("", domain, 1, ""), class: "dex-link", "Limpar filtro" }
+                    Link { to: cards_href("", domain, 1, ""), class: "dex-link", onclick: move |_| draft.set(None), "Limpar filtro" }
                 }
             }
         }
