@@ -6,7 +6,7 @@ A composição alterna cabeçalho grafite, coral `#ff5626` nas ações, amarelo 
 
 ## Navegação e composição
 
-- A marca abre o Início. A navegação do desktop passa por Cartas, Grading, Loja, VideoGame, Notícias, Treinador, Chat e Perfil ou Entrar. VideoGame reúne Times, Competitivo e Batalha. No celular, as seções ficam no menu sob o cabeçalho. O favicon usa o símbolo Rastro.
+- A marca abre o Início. No desktop, Cartas e Loja ficam à esquerda do Grade, que permanece centralizado. VideoGame, Notícias, Chat e Entrar ou Minha conta ficam à direita. VideoGame reúne Times, Competitivo e Batalha com ícones de itens. No celular, Grade, Chat e conta ficam no cabeçalho e as demais seções ficam no menu. Minha conta abre Treinador, com acesso ao perfil. O favicon usa o símbolo Rastro.
 - Em Cartas, uma coleção TCG com imagens alimenta o carrossel de cada visita. O catálogo reúne as coleções TCG e Pocket e a Pokédex. O filtro nacional consulta o catálogo local pelos números da Pokédex informados pelo TCGdex durante a sincronização. Os controles anterior e próximo oferecem a mesma ação que o gesto horizontal.
 - O Treinador reúne a formação mais recente, laudos, preços de referência, perfil e atalhos. O painel antigo encaminha para o Treinador.
 - A conversa mantém fundo claro, histórico à esquerda no desktop e acesso a Recentes no celular. O painel lateral e a página completa usam o mesmo compositor. Expandir conserva rascunho, mensagens e carta em foco. A consulta de preço aponta para a ficha e para a loja filtrada; reservas dependem do estoque e de confirmação.

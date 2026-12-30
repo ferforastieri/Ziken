@@ -19,7 +19,7 @@ O projeto é uma única crate Dioxus 0.8 (alpha) em Rust, sem Laravel, React, In
 
 ## Funcionalidades
 
-- Portal responsivo em Dioxus com Cartas e Pokédex, Grading, Loja, VideoGame (Times, Competitivo e Batalha), Notícias, Treinador, Chat e conta. A busca global continua em `/buscar`.
+- Portal responsivo em Dioxus com Cartas e Pokédex, Loja, Grade centralizado, VideoGame (Times, Competitivo e Batalha), Notícias, Chat e conta. Minha conta abre o Treinador. A busca global continua em `/buscar`.
 - Contas com cadastro, login, logout e perfil. Senhas usam bcrypt compatível com os hashes antigos (`$2y$`); sessões ficam na tabela `sessions`.
 - Times privados com até seis Pokémon, validação de EVs/IVs, cláusula de espécie/item, banlist por formato, link público somente leitura, análise de fraquezas/cobertura/tiers de velocidade e calculadora de dano determinística.
 - Notícias por fontes RSS/Atom com deduplicação, sanitização, manchetes automáticas de duas fontes e fila de revisão para as demais.

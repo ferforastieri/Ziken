@@ -142,7 +142,7 @@ pub fn Trainer() -> Element {
     rsx! {
         document::Title { "Treinador · Ziken TVCG" }
         PokedexPage { title: "Treinador".to_owned(), kicker: "Formação e coleção".to_owned(),
-            div { class: "dex-inline",
+            div { class: "dex-inline impact-trainer-actions",
                 Link { to: "/grade", class: "dex-btn dex-btn-a", "Nova avaliação" }
                 if (state.authenticated)() {
                     Link { to: "/perfil", class: "dex-btn", "Perfil" }
