@@ -39,7 +39,6 @@ pub fn PokedexPageHead(
     rsx! {
         header { class: "dex-page-head",
             div { class: "dex-page-head-row",
-                PokedexMenuButton {}
                 div { class: "dex-page-title",
                     h1 { class: "dex-title-plaque", {title} }
                     p { class: "dex-page-kicker", {kicker} }

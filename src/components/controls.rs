@@ -54,6 +54,7 @@ pub fn Button(
 pub fn Input(
     #[props(default)] class: String,
     #[props(default)] input_type: String,
+    #[props(default)] input_mode: String,
     #[props(default)] id: String,
     #[props(default)] name: String,
     #[props(default)] value: String,
@@ -83,6 +84,7 @@ pub fn Input(
             id: (!id.is_empty()).then_some(id),
             class: "{class}",
             r#type: "{input_type}",
+            inputmode: (!input_mode.is_empty()).then_some(input_mode),
             name: (!name.is_empty()).then_some(name),
             value: "{value}",
             placeholder: (!placeholder.is_empty()).then_some(placeholder),

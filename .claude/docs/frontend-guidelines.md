@@ -5,7 +5,7 @@ Normas curtas para a crate Dioxus em `src/` (web, servidor e Android nativo).
 ## Estrutura
 
 - Rotas no enum `Route` em `src/main.rs` (`#[derive(Routable)]`). Páginas ficam em `src/pages/`, agrupadas por domínio; componentes reutilizáveis em `src/components/`. Editar `assets/app.source.css` e gerar o `assets/app.css` distribuído com a CLI do Tailwind 4.1.18; não há runtime Node.
-- `AppLayout` em `src/components/layout.rs` envolve todas as rotas via `#[layout(...)]` e oferece skip link, header com símbolo e wordmark Ziken, navegação de seis seções (com `/avaliacao`), footer e, no celular, um sheet de navegação que desce de baixo do header (`#os-sheet`) sem duplicá-lo. Times ficam em Competitivo, sem busca global.
+- `AppLayout` envolve as rotas com skip link, marca ligada ao Início, navegação, chat lateral e rodapé legal. VideoGame reúne Times, Competitivo e Batalha no desktop. Em celular, o menu desce sob o cabeçalho (`#os-sheet`).
 - `MobileNavToggle` só renderiza o botão de menu depois do mount: com a hidratação SSR do Dioxus 0.8 alpha, listeners presos a nós hidratados do header não disparam; o botão criado no cliente funciona no web e no Android nativo. Não troque por um botão com `onclick` direto no primeiro render.
 - Use `Link` para navegação interna e `use_navigator().push(...)` após mutações. Filtros e paginação vivem na query string e aparecem como campos `Option<String>`/`Option<u32>` no enum `Route`.
 

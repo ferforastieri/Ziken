@@ -166,7 +166,6 @@ pub fn TeamShow(team: i64) -> Element {
                             }
                             div { style: "min-width: 0",
                                 p { class: "dex-meta", "{team.format} · {team.slots.len()} Pokémon" }
-                                h1 { class: "dex-section-title", style: "font-size: 16px; margin-top: 2px", {team.name.clone()} }
                             }
                         }
 

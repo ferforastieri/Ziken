@@ -33,4 +33,4 @@ As fontes Instrument Sans, Instrument Serif e Silkscreen são servidas localment
 
 A VT323 é servida localmente em `public/fonts/vt323-400.woff2` e `public/fonts/vt323-400-latin-ext.woff2`, obtida do [Google Fonts](https://fonts.google.com/specimen/VT323) e licenciada sob a SIL Open Font License.
 
-Os lockups `ziken-impacto-dark.svg` e `ziken-impacto-light.svg` vêm dos vetores Rastro A e Crista D entregues no Estudo 06 do Ziken.
+Os lockups `ziken-impacto-dark.svg` e `ziken-impacto-light.svg` vêm dos vetores Rastro A e Crista D entregues no Estudo 06 do Ziken. O favicon usa o mesmo símbolo Rastro A.

@@ -5,18 +5,19 @@ use crate::components::chat::{ChatHost, FocusCard};
 use crate::components::icons::CardsIcon;
 use crate::components::tiles::variant_label;
 use crate::components::{
-    ErrorState, PageSkeleton, Pagination, PokedexBack, PokedexPage, PriceHistoryChart, TradingCardTile, TypeBadge,
+    ErrorState, Input, PageSkeleton, Pagination, PokedexBack, PokedexPage, PokedexSprite, PokedexTypes,
+    PriceHistoryChart, TradingCardTile, TypeBadge,
 };
-use crate::format::{format_date, format_money, title_case};
-use crate::types::{CardSetsData, CardShowData, CardsIndexData};
+use crate::format::{format_date, format_money, format_number, pokemon_number, title_case};
+use crate::types::{CardSetsData, CardShowData, CardsIndexData, PokemonDetail};
 
 #[derive(Clone)]
 enum CardsData {
-    Sets(CardSetsData),
+    Sets(Box<CardSetsData>),
     Cards(CardsIndexData),
 }
 
-fn cards_href(set: &str, domain: &str, page: u32) -> String {
+fn cards_href(set: &str, domain: &str, page: u32, dex: &str) -> String {
     let mut params: Vec<String> = Vec::new();
     if !set.is_empty() {
         params.push(format!("set={}", urlencoding::encode(set)));
@@ -26,6 +27,9 @@ fn cards_href(set: &str, domain: &str, page: u32) -> String {
     }
     if page > 1 {
         params.push(format!("page={page}"));
+    }
+    if !dex.is_empty() {
+        params.push(format!("dex={}", urlencoding::encode(dex)));
     }
     if params.is_empty() {
         "/cartas".to_string()
@@ -39,6 +43,8 @@ pub fn CardsIndex(
     #[props(default)] set: Option<String>,
     #[props(default)] domain: Option<String>,
     #[props(default)] page: Option<u32>,
+    #[props(default)] dex: Option<String>,
+    #[props(default)] catalogo: Option<String>,
 ) -> Element {
     let selected_domain = match domain.as_deref() {
         Some("pocket") => "pocket",
@@ -47,40 +53,55 @@ pub fn CardsIndex(
     let mut filter = use_signal(String::new);
     let selected_set = set.unwrap_or_default();
     let page_number = page.unwrap_or(1).max(1);
+    let dex = dex.unwrap_or_default();
+    let dex_key = dex.clone();
     let domain_key = selected_domain.to_string();
     let set_key = selected_set.clone();
-    let resource = use_resource(use_reactive!(|(set_key, domain_key, page_number)| async move {
-        if set_key.trim().is_empty() {
-            let path = format!(
-                "/api/cartas/colecoes?{}",
-                api::query_string(&[("domain", if domain_key == "pocket" { "pocket" } else { "" })])
-            );
-            api::get::<CardSetsData>(&path).await.map(CardsData::Sets)
-        } else {
-            let path = format!(
-                "/api/cartas?{}",
-                api::query_string(&[
-                    ("set", &set_key),
-                    ("domain", if domain_key == "pocket" { "pocket" } else { "" }),
-                    ("page", &page_number.to_string()),
-                ])
-            );
-            api::get::<CardsIndexData>(&path).await.map(CardsData::Cards)
+    let resource = use_resource(use_reactive!(
+        |(set_key, domain_key, page_number, dex_key)| async move {
+            if set_key.trim().is_empty() {
+                let path = format!(
+                    "/api/cartas/colecoes?{}",
+                    api::query_string(&[("domain", &domain_key), ("dex", &dex_key)])
+                );
+                api::get::<CardSetsData>(&path)
+                    .await
+                    .map(|data| CardsData::Sets(Box::new(data)))
+            } else {
+                let path = format!(
+                    "/api/cartas?{}",
+                    api::query_string(&[
+                        ("set", &set_key),
+                        ("domain", &domain_key),
+                        ("dex", &dex_key),
+                        ("page", &page_number.to_string()),
+                    ])
+                );
+                api::get::<CardsIndexData>(&path).await.map(CardsData::Cards)
+            }
         }
-    }));
+    ));
     let snapshot = resource.read().clone();
 
-    match snapshot {
+    rsx! {
+        document::Title { "Cartas · Ziken" }
+        if selected_set.is_empty() {
+            header { class: "os-page-head", h1 { "Cartas" } }
+            super::impacto::CardGallery {}
+            section { class: "os-cards-filters", aria_label: "Filtrar coleções",
+                DexFilter { dex: dex.clone(), domain: selected_domain }
+                CardDomains { domain: selected_domain, dex: dex.clone() }
+            }
+        } else {
+            PokedexBack { href: cards_href("", selected_domain, 1, &dex), "Voltar para coleções" }
+        }
+        {match snapshot {
         None => rsx! {
-            document::Title { "Cartas · Ziken" }
             PageSkeleton {}
         },
         Some(Err(error)) => rsx! {
-            document::Title { "Cartas · Ziken" }
-            ErrorState {
-                status: (error.status != 0).then_some(error.status),
-                title: "Não foi possível carregar as cartas".to_string(),
-                description: Some(error.message),
+            div { class: "dex-empty-box", role: "alert",
+                p { class: "dex-empty-box-title", "{error.message}" }
             }
         },
         Some(Ok(CardsData::Sets(sets_data))) => {
@@ -92,32 +113,42 @@ pub fn CardsIndex(
                 .filter(|item| item.name.to_lowercase().contains(&query) || item.id.to_lowercase().contains(&query))
                 .collect();
             rsx! {
-                document::Title { "Cartas · Ziken" }
-                div { class: "os-cards-page",
+                    div { class: "os-cards-page",
                     header { class: "os-page-head",
                         div {
-                            p { class: "dex-page-kicker", "ÁLBUM DE CARTAS · COLEÇÕES" }
-                            h1 { "Cartas" }
+                            h2 { "Coleções" }
                             label { class:"zk-search","Buscar coleção"
                                 crate::components::Input { value:filter(),placeholder:"Nome ou código",oninput:move |v|filter.set(v) }
                             }
                         }
                         span { class: "os-page-meta", if sets.len()==1 {"1 COLEÇÃO"}else{{format!("{} COLEÇÕES", sets.len())}} }
                     }
-                    nav { class: "os-tabs", aria_label: "Domínio de cartas",
-                        Link { to: "/cartas", class: if domain_value == "tcg" { "is-active" } else { "" }, "TCG" }
-                        Link { to: "/cartas?domain=pocket", class: if domain_value == "pocket" { "is-active" } else { "" }, "Pocket" }
+                    if let Some(pokemon) = sets_data.pokemon {
+                        FilterPokemon { pokemon, domain: domain_value }
+                    }
+                    if catalogo.as_deref() == Some("pokedex") {
+                        Link { to: cards_href("", domain_value, 1, &dex), class: "dex-link", "Recolher Pokédex" }
+                        super::pokedex::PokedexCatalog {}
+                    } else {
+                        Link {
+                            to: format!("{}{}catalogo=pokedex", cards_href("", domain_value, 1, &dex),
+                                if domain_value == "pocket" || !dex.is_empty() { "&" } else { "?" }),
+                            class: "dex-link", "Explorar Pokédex"
+                        }
                     }
                     if sets.is_empty() {
-                        div { class: "dex-empty-box",
-                            p { class: "dex-empty-box-title", "NENHUMA COLEÇÃO CATALOGADA" }
-                            p { "Tente outro nome ou código." }
+                        div { class: "dex-empty-box", role: "status",
+                            if !dex.is_empty() && query.is_empty() {
+                                p { "Nenhuma coleção deste domínio tem cartas catalogadas para esse Pokémon." }
+                            } else {
+                                p { "Nenhuma coleção encontrada. Tente outro nome ou código." }
+                            }
                         }
                     } else {
                         div { class: "os-set-grid",
                             for set in sets.iter() {
                                 {
-                                    let href = cards_href(&set.id, domain_value, 1);
+                                    let href = cards_href(&set.id, domain_value, 1, &dex);
                                     rsx! {
                                         Link { key: "{set.id}", to: href, class: "os-set-card",
                                             Cover { logo:set.logo.clone(), image:set.cover.clone(), name:set.name.clone() }
@@ -144,9 +175,7 @@ pub fn CardsIndex(
             let set_name = listing.set_name.clone().unwrap_or_else(|| "Coleção".to_string());
             let total = listing.total.unwrap_or(listing.items.len() as u32);
             rsx! {
-                document::Title { "Cartas · Ziken" }
-                div { class: "os-cards-page",
-                    PokedexBack { href: cards_href("", domain_value, 1), "Voltar para coleções" }
+                    div { class: "os-cards-page",
                     header { class: "os-page-head",
                         div {
                             p { class: "dex-page-kicker", "COLEÇÃO · CARTAS" }
@@ -156,21 +185,26 @@ pub fn CardsIndex(
                                 if let Some(date) = listing.set_release_date.as_deref().and_then(format_date) { " · lançamento {date}" }
                             }
                         }
-                        nav { class: "os-tabs",
-                            Link { to: "/cartas", class: if domain_value == "tcg" { "is-active" } else { "" }, "TCG" }
-                            Link { to: "/cartas?domain=pocket", class: if domain_value == "pocket" { "is-active" } else { "" }, "Pocket" }
-                        }
+                        CardDomains { domain: domain_value, dex: dex.clone() }
                     }
                     if listing.items.is_empty() {
                         div { class: "dex-empty-box",
                             p { class: "dex-empty-box-title", "NENHUMA CARTA NESTA COLEÇÃO" }
-                            p { "As cartas desta coleção ainda não estão disponíveis." }
+                            if dex.is_empty() {
+                                p { "As cartas desta coleção ainda não estão disponíveis." }
+                            } else {
+                                p { "Nenhuma carta correspondente nesta página da coleção." }
+                            }
                         }
                     } else {
                         div { class: "os-card-grid",
                             for card in listing.items.iter() {
                                 {
-                                    let href = format!("/cartas/{}", urlencoding::encode(&card.id));
+                                    let url = format!("/cartas/{}", urlencoding::encode(&card.id));
+                                    let params = api::query_string(&[
+                                        ("domain", domain_value), ("dex", &dex), ("page", &listing.page.to_string()),
+                                    ]);
+                                    let href = format!("{url}?{params}");
                                     let price = format_money(card.price_usd, "USD")
                                         .or_else(|| format_money(card.price_eur, "EUR"))
                                         .unwrap_or_else(|| "Sem preço".to_string());
@@ -198,8 +232,39 @@ pub fn CardsIndex(
                         params: vec![
                             ("set".to_string(), set_id.clone()),
                             ("domain".to_string(), if domain_value == "pocket" { "pocket".to_string() } else { String::new() }),
+                            ("dex".to_string(), dex.clone()),
                         ],
                     }
+                }
+            }
+        }
+        }}
+    }
+}
+
+#[component]
+fn DexFilter(dex: String, domain: &'static str) -> Element {
+    let nav = use_navigator();
+    let mut draft = use_signal(|| None::<(String, String)>);
+    let value = draft()
+        .filter(|(applied, _)| applied == &dex)
+        .map_or_else(|| dex.clone(), |(_, text)| text);
+    let submission = value.clone();
+    let applied = dex.clone();
+
+    rsx! {
+        form { class: "os-dex-filter",
+            onsubmit: move |event| {
+                event.prevent_default();
+                draft.set(None);
+                nav.push(cards_href("", domain, 1, submission.trim()));
+            },
+            label { r#for: "cards-dex", "Número nacional da Pokédex" }
+            div { class: "dex-inline",
+                Input { id: "cards-dex".to_owned(), input_mode: "numeric".to_owned(), value, placeholder: "Ex.: 025", maxlength: "8", oninput: move |text| draft.set(Some((applied.clone(), text))) }
+                button { r#type: "submit", class: "dex-btn dex-btn-a", "Filtrar" }
+                if !dex.is_empty() {
+                    Link { to: cards_href("", domain, 1, ""), class: "dex-link", onclick: move |_| draft.set(None), "Limpar filtro" }
                 }
             }
         }
@@ -207,7 +272,44 @@ pub fn CardsIndex(
 }
 
 #[component]
-pub fn CardsShow(card: String) -> Element {
+fn CardDomains(domain: &'static str, dex: String) -> Element {
+    rsx! {
+        nav { class: "os-tabs", aria_label: "Domínio de cartas",
+            for (key, label) in [("tcg", "TCG"), ("pocket", "Pocket")] {
+                Link { key: "{key}", to: cards_href("", key, 1, &dex), class: if key == domain { "is-active" } else { "" },
+                    aria_current: (key == domain).then_some("page"),
+                    {label}
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn FilterPokemon(pokemon: PokemonDetail, domain: &'static str) -> Element {
+    let name = title_case(&pokemon.name);
+    rsx! {
+        article { class: "os-dex-result", aria_label: "Pokémon filtrado",
+            PokedexSprite { id: Some(i64::from(pokemon.id)), name: name.clone() }
+            div {
+                p { class: "dex-meta", {pokemon_number(pokemon.id)} }
+                h3 { "{name}" }
+                if let Some(genus) = pokemon.genus { p { "{genus}" } }
+                PokedexTypes { types: pokemon.types }
+                p { "{format_number(pokemon.height_m, 1)} m · {format_number(pokemon.weight_kg, 1)} kg" }
+                Link { to: format!("/pokedex/{}?domain={domain}&dex={}", pokemon.id, pokemon.id), class: "dex-link", "Abrir ficha completa" }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn CardsShow(
+    card: String,
+    #[props(default)] domain: Option<String>,
+    #[props(default)] page: Option<u32>,
+    #[props(default)] dex: Option<String>,
+) -> Element {
     let mut host = use_context::<ChatHost>();
     let mut enlarged = use_signal(|| false);
     let key = card.clone();
@@ -254,18 +356,22 @@ pub fn CardsShow(card: String) -> Element {
                 release_date.unwrap_or_else(|| "SEM DATA".to_string())
             );
             let title = format!("{} · Cartas", card.name);
+            let back = if let Some(domain) = &domain {
+                cards_href(&card.set_id, domain, page.unwrap_or(1), dex.as_deref().unwrap_or(""))
+            } else {
+                "/cartas".to_owned()
+            };
 
             rsx! {
                 document::Title { "{title}" }
                 PokedexPage {
-                    title: "FICHA DE CARTA".to_string(),
+                    title: card.name.clone(),
                     kicker: "ÁLBUM DE CARTAS · PREÇOS DE REFERÊNCIA".to_string(),
                     meta: Some(meta),
                     div { class: "dex-inline",
-                        Link { to: "/galeria", class: "dex-btn", "Ver galeria" }
                         button { class: "dex-btn", onclick: move |_| host.open(Some(focus.clone())), "Perguntar ao Ziken" }
                     }
-                    PokedexBack { href: "/cartas".to_string(), "Voltar ao catálogo" }
+                    PokedexBack { href: back, if domain.is_some() { "Voltar para a coleção" } else { "Voltar ao catálogo" } }
 
                     div { class: "dex-card-hero",
                         div {
@@ -293,7 +399,6 @@ pub fn CardsShow(card: String) -> Element {
                         }
 
                         article { class: "dex-panel",
-                            h1 { class: "dex-section-title", style: "font-size: 18px", {card.name.clone()} }
                             div { class: "dex-inline", style: "margin-top: 6px",
                                 for kind in card.types.iter() {
                                     TypeBadge { key: "{kind}", kind: kind.clone() }

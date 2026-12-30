@@ -588,23 +588,42 @@ h1,.dex-title-plaque,.dex-auth-title {font-size:clamp(38px,4vw,60px)}
 /* Impacto */
 .impact-root {--canvas:#faf6ee;--coral:#ff5626;--rust:#a63212;--chalk:#fffaf1}
 .impact-root .os-header {background:#171615;color:var(--chalk);border-radius:0}
-.impact-root .os-header-inner {grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);column-gap:16px}
+.impact-root .os-header-inner {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:clamp(8px,1.3vw,20px)}
+.impact-header-start,.impact-header-end {display:flex;align-items:center;height:100%;gap:clamp(12px,1.6vw,24px)}
+.impact-header-end {justify-content:flex-end}
+.impact-root .os-header .impact-grade {
+    display:grid;place-items:center;min-height:44px;padding:0 22px;border-radius:8px;background:var(--coral);
+    color:#171615;font:800 21px/1 Barlow,Archivo,sans-serif;text-transform:uppercase;
+}
+.impact-root .os-header .impact-grade:is(:hover,[aria-current="page"]) {background:#ff936f;color:#171615}
+.impact-game-icon {width:23px;height:23px;flex:none;object-fit:contain;image-rendering:pixelated}
 .impact-root .os-header :focus-visible {outline-color:#ffad8b}
 .impact-root .os-brand img {height:34px;width:auto}
-.impact-root .os-nav {font:800 17px/1 Barlow,Archivo,sans-serif;text-transform:uppercase}
+.impact-root .os-nav {font:800 16px/1 Barlow,Archivo,sans-serif;text-transform:uppercase;flex-wrap:nowrap}
 .impact-root .os-nav a.is-active {color:#ff906f;border-color:currentColor}
-.impact-root .os-header-actions {flex-wrap:nowrap;gap:8px}
-.impact-root .os-header-actions .impact-chat-action,.impact-root .os-header-actions .impact-search {
-    display:inline-flex;justify-content:center;align-items:center;height:44px;padding:0 15px;
+.impact-root .os-header-actions {flex-wrap:nowrap;gap:8px;flex:none;white-space:nowrap}
+.impact-root .os-header-actions :is(.impact-chat-action,.impact-account) {
+    display:inline-flex;justify-content:center;align-items:center;height:44px;padding:0 12px;
     border-radius:8px;font:800 16px/1 Barlow,Archivo,sans-serif;text-transform:uppercase;
 }
-.impact-root .os-header-actions .impact-chat-action {background:var(--coral);color:#171615}
-.impact-root .os-header-actions .impact-search,.impact-root .os-mobile-toggle {width:44px;border:1px solid #615751;background:transparent;color:var(--chalk);font-size:24px;padding:0}
-.impact-root .os-mobile-toggle {display:flex;min-height:44px;flex:none;border-radius:50%}
-.impact-root .os-header-actions .impact-search {flex:none;border-radius:50%}
-.impact-root .os-sheet {display:block;position:absolute;top:100%;right:0;left:auto;width:min(100%,500px);max-height:calc(100dvh - var(--head) - var(--safe-top));overflow:auto;background:var(--panel);color:var(--ink);padding:20px;padding-bottom:calc(20px + var(--safe-bottom));border:1px solid var(--line);border-radius:0 0 16px 16px;box-shadow:0 15px 30px #0003}
+.impact-root .os-header-actions .impact-chat-action {background:#352a23;color:var(--chalk)}
+.impact-root .os-header-actions .impact-account {background:transparent;color:var(--chalk);border:1px solid #615751}
+.impact-root .os-mobile-toggle {width:44px;min-height:44px;flex:none;border:1px solid #615751;background:transparent;color:var(--chalk);padding:0;border-radius:50%}
+.impact-game {position:relative;height:100%;display:flex;align-items:center}
+.impact-root .impact-game-toggle {
+    display:flex;align-items:center;gap:6px;height:100%;padding:3px 0 0;border:0;border-bottom:3px solid transparent;
+    color:inherit;background:none;border-radius:0;font:inherit;text-transform:inherit;cursor:pointer;
+}
+.impact-root .impact-game-toggle:is(:hover,.is-active,[aria-expanded="true"]) {color:#ff906f;border-color:currentColor}
+.impact-game-links {position:absolute;top:100%;left:0;min-width:165px;background:#171615;padding:6px;border:1px solid #615751;border-radius:0 0 12px 12px}
+.impact-root .impact-game-links a {display:flex;padding:12px;border:0;border-radius:6px}
+.impact-game-links a:is(:hover,:focus-visible,[aria-current="page"]) {background:#352a23;color:#ff906f}
+.impact-root .impact-game-scrim {position:fixed;inset:0;z-index:24;background:transparent;border:0;padding:0;cursor:default}
+.impact-root .os-sheet {display:none;position:absolute;top:100%;right:0;left:auto;width:min(100%,500px);max-height:calc(100dvh - var(--head) - var(--safe-top));overflow:auto;background:var(--panel);color:var(--ink);padding:20px;padding-bottom:calc(20px + var(--safe-bottom));border:1px solid var(--line);border-radius:0 0 16px 16px;box-shadow:0 15px 30px #0003}
 .impact-root .os-sheet :focus-visible {outline-color:var(--rust)}
 .impact-root .os-sheet-nav {display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.os-sheet-games {display:grid;grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:4px 0;padding:4px 0;border-block:1px solid var(--line)}
+.os-sheet-games p {grid-column:1/-1;margin:0;padding-inline:12px;color:var(--muted);font-weight:700}
 .impact-root .os-sheet-nav a {padding:10px 12px;min-height:44px;border-radius:8px}
 .impact-root .os-sheet-nav a:hover,.impact-root .os-sheet-nav a.is-active {background:#ffeadb;color:var(--rust)}
 .impact-root .os-sheet-legal {padding-top:16px}
@@ -612,13 +631,24 @@ h1,.dex-title-plaque,.dex-auth-title {font-size:clamp(38px,4vw,60px)}
 .impact-root .os-sheet-legal a {color:var(--rust)}
 .impact-root .os-sheet-actions {display:flex;gap:8px;margin-top:12px}
 .impact-root .os-sheet-actions .os-primary-btn {background:var(--coral);color:var(--ink)}
-.impact-root .os-sheet-scrim,.impact-root .impact-chat-scrim {display:block;position:fixed;inset:0;min-height:0;height:auto;padding:0;border:0;border-radius:0;background:#16131280;z-index:24}
+.impact-root .os-sheet-scrim,.impact-root .impact-chat-scrim {position:fixed;inset:0;min-height:0;height:auto;padding:0;border:0;border-radius:0;background:#16131280;z-index:24}
 .impact-root .os-footer {background:#efebe3;border-radius:0;border-top:1px solid var(--line)}
 .impact-root .os-footer-inner {min-height:var(--head);flex-wrap:wrap}
 .impact-root .os-footer-nav {flex-wrap:wrap}
 .impact-root .dex-skip {background:var(--panel);color:var(--ink)}
-.impact-root :is(.os-page-head,.dex-page-head) {padding:clamp(17px,3vw,38px);background:#f5e9d9;border-radius:16px;border:1px solid #ead7c2}
-.impact-root :is(.os-page-head,.dex-page-head) h1 {font-style:italic;font-size:clamp(42px,7vw,86px);line-height:.96}
+.impact-root :is(.os-page-head,.dex-page-head) {margin-block:0 16px}
+.impact-root :is(.os-page-head,.dex-page-head) h1 {font-size:clamp(28px,3vw,42px);line-height:1.05;overflow-wrap:anywhere}
+.os-cards-page .os-page-head h2,.os-pokedex .os-page-head h2 {font-size:clamp(23px,2.6vw,32px)}
+.os-cards-filters {display:flex;align-items:end;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:20px 0}
+.os-dex-filter {display:grid;gap:6px}
+.os-dex-filter input {width:min(150px,100%)}
+.os-cards-filters .os-tabs {margin:0}
+.os-dex-result {display:flex;align-items:center;gap:12px;margin:0 0 16px;padding:8px 0;border-block:1px solid var(--line)}
+.os-dex-result picture,.os-dex-result>img {width:72px;flex:none}
+.os-dex-result .dex-types {margin:4px 0}
+.os-dex-result .dex-link {display:block}
+.os-pokedex {margin-block:16px}
+.os-cards-page>.dex-link {display:inline-block;margin-bottom:12px}
 .impact-root :is(.dex-link,.impact-under,.dex-back) {color:var(--rust);text-decoration:underline;text-underline-offset:3px}
 .impact-under {font-weight:650}
 .impact-kicker {font-size:13px;letter-spacing:.15em;text-transform:uppercase;font-weight:750;color:var(--rust)}
@@ -645,6 +675,7 @@ h1,.dex-title-plaque,.dex-auth-title {font-size:clamp(38px,4vw,60px)}
 .impact-strip a {display:grid;place-items:center;min-height:44px;font:800 clamp(16px,2vw,22px)/1 Barlow,Archivo,sans-serif;text-transform:uppercase}
 .impact-gallery {padding:clamp(28px,5vw,70px) 12px;text-align:center;background:radial-gradient(ellipse,#ffe0bc,transparent 68%),var(--canvas);overflow:hidden}
 .impact-gallery h2 {font-size:clamp(45px,7vw,94px);line-height:.92;font-style:italic;margin:8px auto;overflow-wrap:anywhere}
+.impact-gallery.impact-cards-spotlight h2 {font-size:clamp(28px,4.5vw,52px)}
 .impact-gallery-flow {height:clamp(200px,31vw,420px);margin:18px auto;display:flex;align-items:center;justify-content:center;gap:clamp(4px,1vw,16px);touch-action:pan-y}
 .impact-root button.impact-art {padding:0;display:block;height:71%;width:min(16%,190px);border-radius:8px;overflow:hidden;box-shadow:0 11px 22px #3122182e;background:#f4e4d2;font-weight:650}
 .impact-root button.impact-art:first-child {transform:rotate(-5deg)}
@@ -664,11 +695,13 @@ h1,.dex-title-plaque,.dex-auth-title {font-size:clamp(38px,4vw,60px)}
 .impact-gate:nth-child(3n):hover {color:#ffd27d}
 .impact-gate strong {font:800 36px/.95 Barlow,Archivo,sans-serif;text-transform:uppercase}
 .impact-empty {margin:24px auto}
-.impact-dashboard {margin-top:20px}
+.impact-dashboard {margin-top:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr))}
+.impact-dashboard h2 {display:flex;align-items:center;gap:8px}
+.impact-dashboard h2 img,.impact-trainer-links img {width:24px;height:24px;object-fit:contain}
+.impact-trainer-links {display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .impact-module h2 {font-size:32px;font-style:italic}
 .impact-score {font:800 55px/1 Barlow,Archivo,sans-serif;color:var(--rust)}
 .impact-price-row {display:flex;justify-content:space-between;gap:12px;padding-block:9px;border-bottom:1px solid var(--line)}
-.impact-trainer {display:grid;grid-template-columns:minmax(250px,1fr) minmax(0,1.7fr);gap:22px}
 .impact-trainer-team {background:#fff0d1}
 .impact-member {display:grid;place-items:center;gap:6px;background:#fae2cc;border-radius:12px;min-height:124px;padding:12px;margin-top:6px}
 .impact-member img {width:100px;image-rendering:pixelated}
@@ -691,7 +724,7 @@ h1,.dex-title-plaque,.dex-auth-title {font-size:clamp(38px,4vw,60px)}
 .impact-chat-history .os-conversation {display:block;overflow-wrap:anywhere}
 .impact-chat-account {margin-top:auto;padding:10px 8px;font-weight:700}
 .impact-root .impact-history-toggle {display:none}
-.impact-root .impact-chat-scrim {z-index:28}
+.impact-root .impact-chat-scrim {display:block;z-index:28}
 .impact-chat-drawer {z-index:29;position:fixed;inset:0 0 0 auto;width:min(100%,480px);display:flex;flex-direction:column;box-shadow:-12px 0 28px #21170e33;padding:var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left)}
 .impact-drawer-head {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line)}
 .impact-drawer-head .dex-inline {gap:4px;flex-wrap:nowrap}
@@ -735,8 +768,9 @@ h1,.dex-title-plaque,.dex-auth-title {font-size:clamp(38px,4vw,60px)}
 .impact-focus-link :is(small,strong) {display:block}
 .impact-quoted-price {padding-block:6px}
 @media(max-width:1000px) {
-    .impact-root .os-header-inner {display:flex;justify-content:space-between;gap:8px}
-    .impact-root .os-nav {display:none}
+    .impact-root :is(.os-nav,.impact-game-scrim) {display:none}
+    .impact-root .os-mobile-toggle {display:flex}
+    .impact-root :is(.os-sheet,.os-sheet-scrim) {display:block}
     .impact-chat-frame {grid-template-columns:190px minmax(0,1fr)}
 }
 @media(max-width:650px) {
@@ -755,7 +789,6 @@ h1,.dex-title-plaque,.dex-auth-title {font-size:clamp(38px,4vw,60px)}
     .impact-gallery-flow {height:clamp(180px,65vw,280px);margin:8px 0}
     .impact-root button.impact-art {width:14%;height:55%}
     .impact-root button.impact-art.is-selected {width:35%;height:90%}
-    .impact-trainer {grid-template-columns:1fr}
     .impact-chat-frame {display:flex;flex-direction:column}
     .impact-chat-nav {display:flex;flex-direction:row-reverse;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:8px 14px;border-right:0;border-bottom:1px solid var(--line)}
     .impact-chat-nav nav,.impact-chat-nav .impact-chat-account,.impact-chat-history,.impact-chat-history>.impact-kicker {display:none}
@@ -771,3 +804,35 @@ h1,.dex-title-plaque,.dex-auth-title {font-size:clamp(38px,4vw,60px)}
 }
 .impact-search svg {width:19px;height:19px}
 .impact-card-answer {display:grid;gap:6px;justify-items:start}
+
+/* Formulários, filtros e ações na largura útil do celular. */
+@media (max-width:760px) {
+    .impact-root .os-header-inner {gap:4px}
+    .impact-root .os-header .impact-grade {min-height:44px;padding-inline:10px;font-size:18px}
+    .impact-root .os-header-actions {gap:4px}
+    .impact-root .os-header-actions :is(.impact-chat-action,.impact-account) {padding-inline:6px;font-size:14px}
+    .impact-root .os-mobile-toggle {width:36px}
+    .impact-root .os-sheet {width:100%;padding-inline:calc(var(--gutter) + var(--safe-left)) calc(var(--gutter) + var(--safe-right))}
+    .impact-root .os-main :is(form,fieldset,textarea,.dex-auth-body,.zk-search) {width:100%;max-width:100%}
+    .impact-root .os-main :is(input,select,textarea) {max-width:100%}
+    .impact-root .os-main :is(form,.impact-module,.zk-board) :is(button[type=submit],.dex-submit,.ui-button-primary,.dex-btn-a) {width:100%}
+    .impact-root .os-main :is(.os-cards-filters,.dex-nav-filters,.zk-archive,.dex-search-box,.dex-nav-actions,.grading-actions,.grading-result-actions,.dex-row-actions,.os-teams-actions) {
+        display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-items:stretch;justify-items:stretch;
+    }
+    .impact-root .os-main :is(.os-tabs,.zk-switch,.impact-hero-actions,.grading-gate-actions,.impact-trainer-actions) {
+        display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:8px;align-items:stretch;
+    }
+    .impact-root .os-dex-filter .dex-inline {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+    .impact-root .os-dex-filter input {width:100%}
+    .impact-root .os-dex-filter .dex-link {justify-self:center}
+    .os-cards-page .os-page-head>div {flex:1 0 100%}
+    .impact-root .os-main :is(.dex-nav-main,.dex-nav-side,.dex-auth-wrap .dex-panel,.impact-module,.grading-panel) {padding:14px}
+    .impact-root :is(dialog,[role="dialog"]) {
+        width:calc(100% - 2 * var(--gutter) - var(--safe-left) - var(--safe-right));
+        max-height:calc(100dvh - 2 * var(--gutter) - var(--safe-top) - var(--safe-bottom));overflow:auto;
+    }
+}
+@media (max-width:420px) {
+    .impact-root .os-header-actions .impact-account {width:52px;padding-inline:3px;text-align:center;white-space:normal}
+    .impact-root .os-header-actions .impact-chat-action {padding-inline:4px}
+}

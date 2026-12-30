@@ -42,10 +42,7 @@ pub enum Route {
     Home { conversation: Option<i64> },
     #[route("/conversa")]
     Conversation {},
-    #[route("/galeria")]
-    Gallery {},
-    #[route("/painel")]
-    Dashboard {},
+    #[redirect("/painel", || Route::Trainer {})]
     #[route("/treinador")]
     Trainer {},
     #[route("/buscar?:q")]
@@ -55,14 +52,14 @@ pub enum Route {
     GradingPage {},
     #[route("/certificado/:code")]
     CertificatePage { code: String },
-    #[route("/pokedex")]
-    PokedexIndex {},
-    #[route("/pokedex/:pokemon")]
-    PokedexShow { pokemon: String },
-    #[route("/cartas?:set&:domain&:page")]
-    CardsIndex { set: Option<String>, domain: Option<String>, page: Option<u32> },
-    #[route("/cartas/:card")]
-    CardsShow { card: String },
+    #[route("/pokedex/:pokemon?:domain&:dex")]
+    PokedexShow { pokemon: String, domain: Option<String>, dex: Option<String> },
+    #[redirect("/galeria", || Route::CardsIndex { set: None, domain: None, page: None, dex: None, catalogo: None })]
+    #[redirect("/pokedex", || Route::CardsIndex { set: None, domain: None, page: None, dex: None, catalogo: Some("pokedex".to_string()) })]
+    #[route("/cartas?:set&:domain&:page&:dex&:catalogo")]
+    CardsIndex { set: Option<String>, domain: Option<String>, page: Option<u32>, dex: Option<String>, catalogo: Option<String> },
+    #[route("/cartas/:card?:domain&:page&:dex")]
+    CardsShow { card: String, domain: Option<String>, page: Option<u32>, dex: Option<String> },
     #[route("/noticias?:source&:from&:to&:page")]
     NewsIndex { source: Option<String>, from: Option<String>, to: Option<String>, page: Option<u32> },
     #[route("/noticias/:slug")]

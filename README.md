@@ -13,13 +13,13 @@ O projeto é uma única crate Dioxus 0.8 (alpha) em Rust, sem Laravel, React, In
 - **Web (fullstack Dioxus)**: `web` compila o cliente para WebAssembly e `server` executa o backend Axum gerado por `dioxus::serve` no mesmo binário.
 - **Android (Dioxus Native)**: o mesmo código de UI usa `dioxus/native` (Blitz/Vello/WGPU/Winit), com `NativeActivity` em `android/MainActivity.kt`. Não há WebView.
 - **Comunicação**: `src/api.rs` envia comandos para a server function `POST /api/rpc` (`src/rpc.rs`). No web fica na mesma origem; no Android usa `CLAUDEMON_API_URL`/`CLAUDEMON_PORTAL_URL`.
-- **Banco**: PostgreSQL com as **37 tabelas originais, sequências, índices e constraints** do backend anterior, incluindo `pgvector` (`vector(768)` em `document_chunks` com índice HNSW) e `pg_trgm`. O schema completo está em `database/schema.sql`; em banco vazio ele é aplicado inteiro e, em banco existente, só recebe DDL aditiva idempotente: a tabela `grading_reports` (laudos e certificados do Ziken Grade) e a coluna `card_sets.abbreviation` (sigla oficial da coleção sincronizada do TCGdex para o reconhecimento do Grade), além das cinco tabelas de `database/hub.sql`, sem remover nem reescrever dados originais.
+- **Banco**: PostgreSQL com as **37 tabelas originais, sequências, índices e constraints** do backend anterior, incluindo `pgvector` (`vector(768)` em `document_chunks` com índice HNSW) e `pg_trgm`. O schema completo está em `database/schema.sql`; em banco vazio ele é aplicado inteiro e, em banco existente, só recebe DDL aditiva idempotente: a tabela `grading_reports` (laudos e certificados do Ziken Grade) a coluna `card_sets.abbreviation` (sigla oficial da coleção sincronizada do TCGdex para o reconhecimento do Grade), a coluna indexada `cards.dex_ids` (números nacionais da Pokédex), além das cinco tabelas de `database/hub.sql`, sem remover nem reescrever dados originais.
 - **IA e RAG**: chat com **Cloudflare Workers AI**, embeddings de 768 dimensões, indexação de notícias publicadas, Pokédex, cartas e competitivo em `documents`/`document_chunks`, busca vetorial + textual e ferramentas tipadas com citações.
 - **Arquivos estáticos**: CSS e marca são embutidos pelo pipeline de assets do Dioxus (`assets/`).
 
 ## Funcionalidades
 
-- Portal responsivo em Dioxus com home, Pokédex, cartas e preços, busca global, notícias, competitivo, times, conta, moderação de notícias e páginas legais.
+- Portal responsivo em Dioxus com Cartas e Pokédex, Loja, Grade centralizado, VideoGame (Times, Competitivo e Batalha), Notícias, Chat e conta. Minha conta abre o Treinador. A busca global continua em `/buscar`.
 - Contas com cadastro, login, logout e perfil. Senhas usam bcrypt compatível com os hashes antigos (`$2y$`); sessões ficam na tabela `sessions`.
 - Times privados com até seis Pokémon, validação de EVs/IVs, cláusula de espécie/item, banlist por formato, link público somente leitura, análise de fraquezas/cobertura/tiers de velocidade e calculadora de dano determinística.
 - Notícias por fontes RSS/Atom com deduplicação, sanitização, manchetes automáticas de duas fontes e fila de revisão para as demais.
@@ -27,10 +27,12 @@ O projeto é uma única crate Dioxus 0.8 (alpha) em Rust, sem Laravel, React, In
 - Conversa em `/conversa` e no painel lateral. A conta dá acesso ao histórico privado, inclusive por links existentes `/?conversation=id`. O assistente usa ferramentas e RAG com citações. A galeria leva a carta selecionada para a conversa.
 - Aplicativo Android nativo gerado no workflow `.github/workflows/android.yml` (APK como artefato).
 - **Grade** em `/grade`. Uma foto de frente identifica a carta no catálogo local e mostra nota provisória e preço de referência quando disponíveis. A avaliação completa reutiliza a frente e pede verso e quatro lados. Um print de resumo inicia o fluxo de videogame, que aceita até quatro imagens.
-- **Pokédex e cartas** com ficha de Pokémon GO, busca de golpes, arte shiny, cartas relacionadas, capas alternativas e ampliação.
+- **Cartas** em `/cartas` com carrossel de uma coleção em destaque, catálogo TCG e Pocket e filtro por número nacional da Pokédex. O filtro usa os números nacionais fornecidos em `dexId` pelo TCGdex e gravados na sincronização de TCG e Pocket. A cobertura é parcial enquanto a sincronização preenche o catálogo anterior e para cartas cuja fonte nunca informou o vínculo. Uma leitura sem vínculo preserva os números sincronizados anteriormente. `/galeria` e `/pokedex` encaminham para Cartas.
+- **Treinador** em `/treinador` com formação, laudos, preços, perfil e atalhos. `/painel` encaminha para Treinador.
+- **Fichas da Pokédex** com dados de Pokémon GO, busca de golpes, arte shiny, cartas relacionadas, capas alternativas e ampliação.
 - **Competitivo** com montador por posição, times, análise, estatísticas e arena de dois jogadores em `/batalha`.
 - **Loja** em `/buy` para reservar cartas TCG físicas e acompanhar pedidos. Pagamento e envio são combinados com o vendedor. O inventário atual registra exclusivamente cartas. A vitrine e reserva de jogos dependem de um modelo comercial próprio.
-- **Galeria**, **Painel**, **Treinador** e **Busca** em `/galeria`, `/painel`, `/treinador` e `/buscar`. O Início destaca o Grade.
+- O Início destaca o Grade.
 - **Chat** com transmissão incremental das respostas e links visuais para fichas e cartas locais.
 
 ### Operação do Grade e do catálogo

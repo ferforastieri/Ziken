@@ -222,17 +222,36 @@ async fn persist_card(
     let mut skipped = false;
     let number = card.local_id.as_deref().and_then(|id| id.parse::<i32>().ok());
     let types = Json(&card.types);
+    let dex_ids = if card.dex_ids.is_empty() {
+        None
+    } else {
+        Some(&card.dex_ids[..])
+    };
     match existing {
         Some(row) => {
             let existing_hash: String = row.get("content_hash");
             if existing_hash == hash {
-                skipped = true;
+                // A card synced before dex_ids can already have the same content hash.
+                if let Some(dex_ids) = dex_ids {
+                    updated = crate::sqlx::query(
+                        "UPDATE cards SET dex_ids = $1, updated_at = $2
+                         WHERE id = $3 AND dex_ids IS DISTINCT FROM $1",
+                    )
+                    .bind(dex_ids)
+                    .bind(now)
+                    .bind(&card.id)
+                    .execute(&mut *tx)
+                    .await?
+                    .rows_affected()
+                        > 0;
+                }
+                skipped = !updated;
             } else {
                 crate::sqlx::query(
                     "UPDATE cards SET set_id = $1, set_name = $2, set_release_date = $3, domain = $4,
                      local_id = $5, number = $6, name = $7, image = $8, rarity = $9, category = $10,
                      hp = $11, types = $12, source = $13, source_updated_at = $14, content_hash = $15,
-                     updated_at = $14 WHERE id = $16",
+                     updated_at = $14, dex_ids = COALESCE($17, dex_ids) WHERE id = $16",
                 )
                 .bind(&card.set_id)
                 .bind(&card.set_name)
@@ -250,6 +269,7 @@ async fn persist_card(
                 .bind(now)
                 .bind(&hash)
                 .bind(&card.id)
+                .bind(dex_ids)
                 .execute(&mut *tx)
                 .await?;
                 updated = true;
@@ -258,8 +278,8 @@ async fn persist_card(
         None => {
             crate::sqlx::query(
                 "INSERT INTO cards (id, set_id, set_name, set_release_date, domain, local_id, number, name,
-                 image, rarity, category, hp, types, source, source_updated_at, content_hash, created_at, updated_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $15, $15)",
+                 image, rarity, category, hp, types, source, source_updated_at, content_hash, created_at, updated_at, dex_ids)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $15, $15, $17)",
             )
             .bind(&card.id)
             .bind(&card.set_id)
@@ -277,6 +297,7 @@ async fn persist_card(
             .bind(SOURCE)
             .bind(now)
             .bind(&hash)
+            .bind(dex_ids)
             .execute(&mut *tx)
             .await?;
             created = true;
@@ -421,4 +442,87 @@ fn card_hash(card: &CardDetail, set_release_date: &Option<String>) -> String {
         variant.stamp.hash(&mut hasher);
     }
     format!("{:016x}", hasher.finish())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn postgres_sync_backfills_national_ids_and_preserves_them_on_missing_data() {
+        let Ok(url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let pool = crate::sqlx::postgres::PgPoolOptions::new().connect(&url).await.unwrap();
+        crate::db::ensure_schema(&pool).await.unwrap();
+        let set_id = format!("sync-dex-{}", crate::db::random_token());
+        crate::sqlx::query(
+            "INSERT INTO card_sets (id, domain, name, source, source_updated_at, content_hash)
+             VALUES ($1, 'pocket', 'Sync fixture', 'test', now(), 'sync')",
+        )
+        .bind(&set_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let mut card = CardDetail {
+            id: format!("{set_id}-1"),
+            set_id: set_id.clone(),
+            set_name: "Sync fixture".into(),
+            local_id: Some("1".into()),
+            name: "Pikachu ex".into(),
+            image: None,
+            rarity: None,
+            category: Some("Pokemon".into()),
+            hp: None,
+            types: Vec::new(),
+            variants: Vec::new(),
+            dex_ids: Vec::new(),
+        };
+        let release = None;
+        assert!(
+            persist_card(&pool, Domain::Pocket, &card, &release)
+                .await
+                .unwrap()
+                .created
+        );
+        crate::db::ensure_schema(&pool).await.unwrap();
+        card.dex_ids = vec![25, 26];
+        assert!(
+            persist_card(&pool, Domain::Pocket, &card, &release)
+                .await
+                .unwrap()
+                .updated
+        );
+        assert!(
+            persist_card(&pool, Domain::Pocket, &card, &release)
+                .await
+                .unwrap()
+                .skipped
+        );
+        card.dex_ids.clear();
+        assert!(
+            persist_card(&pool, Domain::Pocket, &card, &release)
+                .await
+                .unwrap()
+                .skipped
+        );
+        card.rarity = Some("Promo".into());
+        assert!(
+            persist_card(&pool, Domain::Pocket, &card, &release)
+                .await
+                .unwrap()
+                .updated
+        );
+        let ids: Vec<i32> = crate::sqlx::query_scalar("SELECT dex_ids FROM cards WHERE id = $1")
+            .bind(&card.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(ids, vec![25, 26]);
+        crate::sqlx::query("DELETE FROM card_sets WHERE id = $1")
+            .bind(set_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
 }

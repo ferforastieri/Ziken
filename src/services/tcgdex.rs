@@ -71,6 +71,7 @@ pub struct CardDetail {
     pub category: Option<String>,
     pub hp: Option<u32>,
     pub types: Vec<String>,
+    pub dex_ids: Vec<i32>,
     pub variants: Vec<VariantDetail>,
 }
 
@@ -160,6 +161,7 @@ pub async fn card_detail(id: &str) -> AppResult<Option<CardDetail>> {
         category: raw.category,
         hp: raw.hp,
         types: raw.types.unwrap_or_default(),
+        dex_ids: raw.dex_ids,
         variants,
     }))
 }
@@ -422,6 +424,8 @@ struct RawCard {
     set: Option<RawCardSet>,
     #[serde(rename = "localId")]
     local_id: Option<String>,
+    #[serde(default, rename = "dexId", deserialize_with = "deserialize_dex_ids")]
+    dex_ids: Vec<i32>,
     pricing: Option<Value>,
     variants: Option<RawVariants>,
     #[serde(rename = "variants_detailed")]
@@ -479,5 +483,31 @@ mod tests {
         }))
         .expect("pocket set");
         assert_eq!(set_abbreviation(pocket.abbreviation), None);
+    }
+}
+
+fn deserialize_dex_ids<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<i32>, D::Error> {
+    let mut ids = Option::<Vec<i32>>::deserialize(deserializer)?.unwrap_or_default();
+    ids.retain(|id| *id > 0);
+    ids.sort_unstable();
+    ids.dedup();
+    Ok(ids)
+}
+
+#[cfg(test)]
+mod dex_tests {
+    use super::RawCard;
+
+    #[test]
+    fn reads_national_ids_from_tcgdex_card_details() {
+        for (raw, expected) in [
+            (r#"{"id":"test","name":"Card","dexId":[25,6,25,0,-1]}"#, &[6, 25][..]),
+            (r#"{"id":"test","name":"Card","dexId":[]}"#, &[][..]),
+            (r#"{"id":"test","name":"Card","dexId":null}"#, &[][..]),
+            (r#"{"id":"test","name":"Card","localId":"25"}"#, &[][..]),
+        ] {
+            let card: RawCard = serde_json::from_str(raw).unwrap();
+            assert_eq!(card.dex_ids, expected);
+        }
     }
 }
